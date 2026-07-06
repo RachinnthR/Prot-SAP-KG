@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>USDM ↔ SADM Content Viewer</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+<style>
+  .scroll-pane { scrollbar-width: thin; scrollbar-color: #cbd5e1 transparent; }
+  .scroll-pane::-webkit-scrollbar { width: 5px; }
+  .scroll-pane::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+  .card-active { border-left: 3px solid #38bdf8; }
+  .card-selected { background: #f0f9ff; border-color: #38bdf8; }
+  .mono { font-family: 'Menlo','Consolas',monospace; }
+  .fade-in { animation: fadeIn 0.18s ease; }
+  @keyframes fadeIn { from { opacity:0; transform:translateY(4px);} to { opacity:1; transform:none; } }
+  .connector-line { position: absolute; top: 50%; right: -20px; width: 40px; height: 2px; background: linear-gradient(90deg, #38bdf8, #34d399); z-index: 10; }
+  .usdm-badge { background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; }
+  .sadm-badge { background:#ecfdf5; color:#065f46; border:1px solid #a7f3d0; }
+  .gap-badge  { background:#fef3c7; color:#92400e; border:1px solid #fde68a; }
+  .split-badge{ background:#fdf4ff; color:#7c3aed; border:1px solid #e9d5ff; }
+</style>
+</head>
+<body class="bg-slate-50 h-screen flex flex-col font-sans text-slate-800 overflow-hidden">
+
+<!-- HEADER -->
+<header class="bg-slate-900 text-white h-14 flex items-center justify-between px-6 shrink-0 shadow-md z-20">
+  <div class="flex items-center space-x-4">
+    <i class="fa-solid fa-cube text-sky-400 text-xl"></i>
+    <span class="font-semibold text-lg tracking-wide">CDISC AI Automator</span>
+    <span class="text-slate-400 text-sm ml-4 pl-4 border-l border-slate-700">Study: <span class="text-white font-mono">GC P#07.01.020</span></span>
+    <span class="text-slate-400 text-sm pl-3 border-l border-slate-700">
+      <span class="usdm-badge text-[10px] font-bold px-2 py-0.5 rounded mr-1">USDM 4.0</span>
+      <i class="fa-solid fa-arrow-right text-slate-500 text-xs mx-1"></i>
+      <span class="sadm-badge text-[10px] font-bold px-2 py-0.5 rounded">SAPDM v5</span>
+    </span>
+  </div>
+  <div class="flex items-center gap-3 text-sm">
+    <span class="text-xs text-slate-400">Omidubicel EAP · SAP v1.0 · 11 JUN 2025</span>
+    <div class="flex bg-slate-800 rounded-lg border border-slate-600 overflow-hidden text-xs font-semibold">
+      <button id="btn-side" onclick="setLayout('side')" class="px-3 py-1.5 bg-sky-600 text-white transition"><i class="fa-solid fa-table-columns mr-1.5"></i>Side-by-Side</button>
+      <button id="btn-focus" onclick="setLayout('focus')" class="px-3 py-1.5 text-slate-300 hover:bg-slate-700 transition"><i class="fa-solid fa-expand mr-1.5"></i>Focus</button>
+    </div>
+  </div>
+</header>
+
+<!-- SUB-HEADER: section tabs -->
+<div class="bg-white border-b border-slate-200 px-6 flex items-center gap-1 h-11 overflow-x-auto shrink-0 shadow-sm z-10" id="section-tabs"></div>
+
+<!-- MAIN -->
+<main class="flex-1 flex overflow-hidden">
+
+  <!-- LEFT SIDEBAR: nav list -->
+  <aside class="w-56 bg-white border-r border-slate-200 flex flex-col shrink-0 shadow-[2px_0_8px_-2px_rgba(0,0,0,0.07)]">
+    <div class="p-3 border-b border-slate-100">
+      <input id="search" oninput="applySearch()" placeholder="Search…"
+        class="w-full text-xs border border-slate-200 rounded-lg px-2.5 py-1.5 bg-slate-50 focus:outline-none focus:ring-2 focus:ring-sky-400">
+    </div>
+    <div class="flex-1 overflow-y-auto scroll-pane p-1.5" id="nav-list"></div>
+  </aside>
+
+  <!-- CENTER: side-by-side panes OR focus pane -->
+  <div class="flex-1 flex overflow-hidden relative" id="content-area">
+
+    <!-- LEFT pane: USDM -->
+    <div id="pane-usdm" class="flex-1 flex flex-col overflow-hidden border-r border-slate-200">
+      <div class="bg-slate-800 text-white px-4 py-2 flex items-center gap-2 shrink-0">
+        <span class="usdm-badge text-[10px] font-bold px-2 py-0.5 rounded">USDM 4.0</span>
+        <span class="text-sm font-semibold text-slate-200">Protocol Source</span>
+        <span class="text-xs text-slate-400 ml-auto font-mono">PROT_001_usdm_4.0_combined.json</span>
+      </div>
+      <div class="flex-1 overflow-y-auto scroll-pane p-4 space-y-3" id="usdm-content"></div>
+    </div>
+
+    <!-- Divider arrow -->
+    <div class="w-8 bg-slate-100 border-x border-slate-200 flex items-start justify-center pt-6 shrink-0 z-10">
+      <div class="flex flex-col items-center gap-1 sticky top-6">
+        <div class="w-px h-6 bg-slate-300"></div>
+        <i class="fa-solid fa-arrow-right text-sky-400 text-sm"></i>
+        <div class="w-px h-6 bg-slate-300"></div>
+      </div>
+    </div>
+
+    <!-- RIGHT pane: SADM -->
+    <div id="pane-sadm" class="flex-1 flex flex-col overflow-hidden">
+      <div class="bg-emerald-900 text-white px-4 py-2 flex items-center gap-2 shrink-0">
+        <span class="sadm-badge text-[10px] font-bold px-2 py-0.5 rounded">SAPDM v5</span>
+        <span class="text-sm font-semibold text-slate-200">SAP Mapping</span>
+        <span class="text-xs text-slate-400 ml-auto font-mono">SAP_001_sadm_mapping.json</span>
+      </div>
+      <div class="flex-1 overflow-y-auto scroll-pane p-4 space-y-3" id="sadm-content"></div>
+    </div>
+
+  </div>
+</main>
+
+<!-- FOOTER -->
+<footer class="bg-white border-t border-slate-200 h-11 flex items-center justify-between px-6 shrink-0 shadow-[0_-2px_6px_-1px_rgba(0,0,0,0.05)] z-20 text-xs text-slate-500">
+  <div class="flex items-center gap-4">
+    <span><span class="usdm-badge px-1.5 py-0.5 rounded font-mono font-bold">USDM</span> 3 objectives · 12 endpoints · 5 estimands · 3 populations · 5 epochs · 17 eligibility criteria</span>
+  </div>
+  <div class="flex items-center gap-4">
+    <span><span class="sadm-badge px-1.5 py-0.5 rounded font-mono font-bold">SAPDM</span> 2 objectives · 15 endpoints · 15 estimands · 11 ICEs · 13 censoring rules · 15 SAAs</span>
+  </div>
+  <div class="flex items-center gap-3">
+    <span class="gap-badge px-1.5 py-0.5 rounded font-bold">2 SAP-only endpoints</span>
+    <span class="split-badge px-1.5 py-0.5 rounded font-bold">1 protocol endpoint split</span>
+    <span class="text-slate-400">10 estimands reconstructed from SAP text</span>
+  </div>
+</footer>
+
+<script>
+const DATA = {"usdm": {"objectives": [{"id": "39928174-946e-45b6-a554-c23f9e122bc0", "name": "Primary Efficacy Objective", "text": "To provide access to omidubicel for transplantation in patients with hematological malignancies and to collect additional safety and efficacy data. Primary: Assess the time from transplant to neutrophil engraftment.", "endpoints": [{"id": "d3798bd8-f4ff-4ff7-8b9b-8d93913ccb92", "name": "Time to Neutrophil Engraftment", "level": "Primary", "text": "Time from transplant to neutrophil engraftment defined as ANC >= 0.5 x 10^9/L on 3 consecutive measurements by Day 42 post-transplant inclusive."}]}, {"id": "698a181c-c457-4978-884c-42996b790de0", "name": "Secondary Efficacy Objective", "text": "To evaluate time to platelet engraftment, non-relapse mortality, overall survival, disease-free survival, donor chimerism, secondary graft failure, acute GvHD, chronic GvHD, and disease relapse following omidubicel transplantation.", "endpoints": [{"id": "bad42e0b-40d8-4044-bc16-e5bd9b59906d", "name": "Time to Platelet Engraftment >20k", "level": "Secondary", "text": "Time from transplantation to platelet engraftment >20x10^9/L: first day of minimum 3 consecutive measurements with platelet count >20x10^9/L with no platelet transfusions in preceding 7 days."}, {"id": "63c54719-3910-4915-af92-a5bbbcedee3b", "name": "Time to Platelet Engraftment >50k", "level": "Secondary", "text": "Time from transplantation to platelet engraftment >50x10^9/L: first day of minimum 3 consecutive measurements with platelet count >50x10^9/L with no platelet transfusions in preceding 7 days."}, {"id": "2fbbf8be-2ec3-4525-beef-9f45b1c229f6", "name": "Non-Relapse Mortality", "level": "Secondary", "text": "Non-relapse mortality defined as any death not preceded by relapse. Cumulative incidence estimated at 100, 180, and 365 days post-transplant with relapse as competing risk."}, {"id": "edbbd7a5-68ca-4299-8624-f7585889393c", "name": "Overall Survival", "level": "Secondary", "text": "Overall survival defined as time from date of transplant to death from any cause. Kaplan-Meier curve with estimates at 180, 365, and 730 days post-transplant."}, {"id": "5eaa6f6c-231d-4584-a3f2-45c7b334345a", "name": "Disease-Free Survival", "level": "Secondary", "text": "Disease-free survival defined as time from date of transplant to date of disease relapse or death from any cause, whichever comes first. Kaplan-Meier estimates at 365 and 730 days."}, {"id": "29a07f9a-bd36-485f-b9fe-6daf24c688b6", "name": "Donor Chimerism", "level": "Secondary", "text": "Donor chimerism measured at 42, 100 days and 2 years following transplantation by molecular methods in whole blood or myeloid fraction; bone marrow chimerism is acceptable alternative."}, {"id": "22201131-3c6e-4c40-97e5-101c95af5d9c", "name": "Secondary Graft Failure", "level": "Secondary", "text": "Secondary graft failure: documented neutrophil engraftment followed by severe neutropenia (<0.5 x 10^9/L for 3+ consecutive values) with marrow cellularity <5% without subsequent improvement. Cumulati"}, {"id": "7bef1d8a-ba54-4b9c-b2fc-9e979348531f", "name": "Acute GvHD Grade II-IV and III-IV", "level": "Secondary", "text": "Acute GvHD grade II-IV and III-IV: time to first occurrence following transplant; cumulative incidence at Day 100 post-transplant per Consensus Conference on Acute GvHD grading."}, {"id": "329b91f4-1c0f-494a-affe-f2e832857dc2", "name": "Chronic GvHD", "level": "Secondary", "text": "Chronic GvHD (mild/moderate/severe): time to first occurrence following transplant; cumulative incidence at Day 180 and 730 per 2014 NIH consensus criteria."}, {"id": "b0c59842-b277-4056-9b06-117f8f7f931c", "name": "Disease Relapse", "level": "Secondary", "text": "Disease relapse: recurrence of malignancy after transplantation assessed by morphological, cytogenetic, or molecular evidence. Cumulative incidence at 365 and 730 days; death as competing risk."}]}, {"id": "a5b4f32f-80cf-4b4e-9821-9d2f63162282", "name": "Safety Objective", "text": "To evaluate the safety and tolerability of omidubicel transplantation including AEs within 24 hours, common post-transplant events, related events, grade 2-3 infections, SAEs, deaths and causes of death.", "endpoints": [{"id": "e9f43d15-7524-4ca2-8f45-798e51d9e417", "name": "Safety and Tolerability of Omidubicel Transplantation", "level": "Safety", "text": "Safety and tolerability including treatment-emergent infusion reactions, grade 3-5 common events, grade 2-3 infections by subgroup, treatment-emergent SAEs, primary cause of death, and descriptive lab"}]}], "estimands": [{"id": "18689f21-ff0e-4f76-a25d-e2d1559fd63b", "name": "Primary Estimand - Time to Neutrophil Engraftment", "variableOfInterestId": "d3798bd8-f4ff-4ff7-8b9b-8d93913ccb92", "analysisPopulationId": "b2585f41-a56d-489b-b061-fda25ba257ca", "summaryMeasure": "", "intercurrentEvents": [{"name": "Death prior to neutrophil engraftment", "description": "Patient dies before achieving neutrophil engraftment by Day 42", "strategy": "IntercurrentEvent"}, {"name": "Disease relapse prior to neutrophil engraftment", "description": "Patient experiences disease relapse before achieving neutrophil engraftment", "strategy": "IntercurrentEvent"}, {"name": "Second transplant prior to neutrophil engraftment", "description": "Patient receives a second stem cell product on or prior to Day 42 post-transplant without prior documented engraftment", "strategy": "IntercurrentEvent"}]}, {"id": "ed3a14bf-f38c-45db-babe-41d739cadb3c", "name": "Secondary Estimand - Time to Platelet Engraftment >20k", "variableOfInterestId": "bad42e0b-40d8-4044-bc16-e5bd9b59906d", "analysisPopulationId": "b2585f41-a56d-489b-b061-fda25ba257ca", "summaryMeasure": "", "intercurrentEvents": [{"name": "Death prior to platelet engraftment", "description": "Patient dies before achieving platelet engraftment >20x10^9/L", "strategy": "IntercurrentEvent"}, {"name": "Relapse prior to platelet engraftment", "description": "Patient experiences disease relapse before achieving platelet engraftment", "strategy": "IntercurrentEvent"}, {"name": "Second transplant prior to platelet engraftment", "description": "Patient receives a second stem cell product before achieving platelet engraftment", "strategy": "IntercurrentEvent"}]}, {"id": "271cdb2c-859b-4645-a777-d2810f7823c1", "name": "Secondary Estimand - Overall Survival", "variableOfInterestId": "edbbd7a5-68ca-4299-8624-f7585889393c", "analysisPopulationId": "b2585f41-a56d-489b-b061-fda25ba257ca", "summaryMeasure": "", "intercurrentEvents": [{"name": "Loss to follow-up", "description": "Patient is lost to follow-up before death or end of study", "strategy": "IntercurrentEvent"}]}, {"id": "bbeddecb-65da-4c85-84d4-670a939b8c34", "name": "Secondary Estimand - Non-Relapse Mortality", "variableOfInterestId": "2fbbf8be-2ec3-4525-beef-9f45b1c229f6", "analysisPopulationId": "b2585f41-a56d-489b-b061-fda25ba257ca", "summaryMeasure": "", "intercurrentEvents": [{"name": "Disease relapse", "description": "Patient experiences disease relapse prior to death", "strategy": "IntercurrentEvent"}]}, {"id": "8a8ea36d-e6f1-4bf2-813b-c985a81aad1e", "name": "Secondary Estimand - Acute GvHD Grade II-IV", "variableOfInterestId": "7bef1d8a-ba54-4b9c-b2fc-9e979348531f", "analysisPopulationId": "b2585f41-a56d-489b-b061-fda25ba257ca", "summaryMeasure": "", "intercurrentEvents": [{"name": "Death without acute GvHD", "description": "Patient dies without experiencing acute GvHD grade II-IV", "strategy": "IntercurrentEvent"}, {"name": "Failure to achieve neutrophil engraftment", "description": "Patient fails to achieve neutrophil engraftment (primary graft failure)", "strategy": "IntercurrentEvent"}, {"name": "Secondary graft failure", "description": "Patient experiences secondary graft failure", "strategy": "IntercurrentEvent"}, {"name": "Disease relapse prior to acute GvHD", "description": "Patient experiences disease relapse before developing acute GvHD", "strategy": "IntercurrentEvent"}]}], "analysisPopulations": [{"id": "b2585f41-a56d-489b-b061-fda25ba257ca", "name": "Omidubicel Transplanted Population", "text": "All patients who received an omidubicel transplantation. For patients consented but not transplanted, the reason for non-transplant will be recorded."}, {"id": "89d20891-155b-42aa-aa83-bf9eab2a0284", "name": "Safety Population", "text": "All patients who received an omidubicel transplantation evaluated for safety including AEs, SAEs, infusion reactions, infections, and deaths."}, {"id": "11a018d2-7342-4e28-9892-742d193aaaf2", "name": "Enrolled Population", "text": "Enrollment defined as an eligible patient whose CBU has been shipped to the manufacturing facility. Approximately 60 patients anticipated to be enrolled."}], "arms": [{"id": "3c69772b-02d2-42d7-9bf4-17233697a498", "name": "Omidubicel Transplantation", "description": "Single-arm: omidubicel (cultured fraction + non-cultured fraction) infused on Day 0 following myeloablative conditioning in patients with hematological malignancies", "type": "Experimental"}], "epochs": [{"id": "e1372284-988e-4171-b6f1-bd143cb3ced5", "name": "Screening", "description": "Eligibility assessment, CBU selection, confirmatory HLA typing, baseline disease assessment, and organ function evaluations prior to CBU shipment and conditioning", "type": "Screening"}, {"id": "ec693cf1-ad51-4fc4-b418-01021d9358ad", "name": "Conditioning", "description": "Myeloablative conditioning regimen administered prior to transplantation (typically days -9 to -1 relative to Day 0)", "type": "Treatment"}, {"id": "e667fb9c-dfcc-4598-b687-d664efd5dd96", "name": "Transplantation", "description": "Omidubicel CF and NF infusion on Day 0 following myeloablative conditioning", "type": "Treatment"}, {"id": "096e129c-032d-4eab-92f8-2ea8bc1ba312", "name": "Post-Transplant Treatment", "description": "Post-transplant supportive care including G-CSF, GvHD prophylaxis, infection prophylaxis, and surveillance from Day +1 through engraftment and beyond", "type": "Treatment"}, {"id": "b22cb88b-a32c-48b4-8140-a1b179c4ce6d", "name": "Follow-up", "description": "Long-term follow-up for survival, disease status, GvHD, chimerism, and safety from Day 181 through Day 730 (2 years post-transplant)", "type": "Follow-up"}], "studyInterventions": [{"id": "0f91924d-e7f6-410a-8b38-eda4ac39b773", "name": "Omidubicel Cultured Fraction (CF)", "description": "Ex vivo expanded umbilical cord blood-derived hematopoietic CD34+ progenitor cells, infused IV on Day 0", "type": "Biological"}, {"id": "ed297b32-495a-4a72-bb94-0e964803047d", "name": "Omidubicel Non-Cultured Fraction (NF)", "description": "Non-cultured cell fraction of the same CBU consisting of mature myeloid and lymphoid cells, infused IV on Day 0 immediately after CF", "type": "Biological"}, {"id": "10ddb014-cc94-4413-821d-76322ffa3d4c", "name": "Myeloablative Conditioning Regimen", "description": "Myeloablative conditioning regimen selected from protocol-allowed combinations prior to transplantation on Day 0", "type": "Drug"}, {"id": "2534439f-32d8-4ba7-b54c-cee8fdf7dd8a", "name": "GvHD Prophylaxis", "description": "GvHD prophylaxis with MMF+Tacrolimus or MMF+Cyclosporine per site practice, starting prior to transplantation", "type": "Drug"}, {"id": "e49c3d2b-c03e-4abd-827f-865d9c9b8ac0", "name": "G-CSF (Filgrastim)", "description": "G-CSF therapy starting Day +1 post-transplant, continuing until ANC greater than 1000/uL for 2 consecutive days", "type": "Drug"}], "eligibility": [{"id": "b9e66bcc-23b0-4f0b-a32d-6d067f675364", "category": "Inclusion", "text": "Patients must be at least 12 years of age"}, {"id": "88c05e66-a9c6-40bb-9bf9-ff5114522ddf", "category": "Inclusion", "text": "Patients with one of the following hematological malignancies who are eligible allogeneic transplant candidates according to institutional treatment guidelines:\n\u2022 Acute lymphoblastic leukemia (ALL) in"}, {"id": "6b46a618-2cd1-4733-bc04-989ce8baf9d1", "category": "Inclusion", "text": "Patients must have a partially HLA-matched CBU:\na. The unit must be HLA-matched at 4-6/6 HLA class I (HLA-A & HLA-B, low resolution) and II (HLA-DRB1, high resolution) loci with the patient. There mus"}, {"id": "2eda625d-1667-4c69-8a39-9c43d684bac2", "category": "Inclusion", "text": "Patients who will be starting conditioning prior to omidubicel release for infusion (i.e., omidubicel arrival on site in adequate condition) must have an additional partially HLA-matched CBU reserved "}, {"id": "bc795fcd-3ce3-4dbf-88a2-d240fbf03287", "category": "Inclusion", "text": "Patients must be clinically suitable to receive myeloablative conditioning followed by allogeneic hematopoietic stem cell transplantation (HSCT). The patient must meet institutional standards of perfo"}, {"id": "68da6706-4521-4a6a-a3b2-62077cc495cf", "category": "Inclusion", "text": "Females of childbearing potential, defined as any female who has experienced menarche and is not postmenopausal (defined as not having a menstrual period for at least 24 months) or permanently sterili"}, {"id": "773544f7-d69b-4c3e-aaea-308ee88191a0", "category": "Inclusion", "text": "Patient (or legal guardian) signs the written informed consent after being aware of the nature of the patient's disease and willingly consents to the treatment program after being informed of alternat"}, {"id": "5cfd83bf-2567-406f-8d17-ffd457bc6c03", "category": "Exclusion", "text": "\"Marked\", \"3+\" or \"extensive\" bone marrow fibrosis"}, {"id": "f27aef56-ef6a-4f3c-9e33-f5e9af524363", "category": "Exclusion", "text": "Evidence of donor specific anti-HLA antibodies to the selected CBU (MFI>3000 to HLA A, B, C, or DRB1), unless approved by the Sponsor"}, {"id": "80efef1a-a91d-454e-bad4-4437ad1af6ac", "category": "Exclusion", "text": "Pregnancy, as indicated by a positive serum or urine human chorionic gonadotrophin (HCG) test, or lactation"}, {"id": "37d5c84e-26cd-43ce-a996-e63fd4885dc9", "category": "Exclusion", "text": "Clinically significant active malignancy other than that for which the UCB transplant is being performed within 12 months of enrollment, unless approved by the Sponsor. Fully resected cutaneous squamo"}, {"id": "5861dd93-dc8e-4b61-8603-bb00dd37fca9", "category": "Exclusion", "text": "Evidence of infection or other medical condition which, in the judgment of the investigator, make the patient unsuitable for myeloablative conditioning and HCT"}, {"id": "2c04d586-b3e3-4943-9158-9e5688a1a578", "category": "Exclusion", "text": "Availability of a suitable HLA identical sibling or 10/10 matched unrelated donor whose stem cells can be collected in a timely manner without jeopardizing recipient outcome. Patients who have haploid"}, {"id": "44cedcad-9d1c-44b2-9f48-8ec2af1ff84a", "category": "Exclusion", "text": "Allergy to bovine products, gentamicin, or to any other product that may interfere with the treatment"}, {"id": "be3a8eef-54e0-4b60-b2f6-71e8fa599486", "category": "Exclusion", "text": "Psychologically incapable of undergoing HSCT with associated strict isolation or documented history of medical non-compliance and/or psychiatric illness and/or social situations that would limit compl"}, {"id": "996070d8-f356-497d-9b1a-fc8f1117327d", "category": "Exclusion", "text": "Eligible for enrollment in an ongoing omidubicel investigational study other than this one"}, {"id": "b67536bf-6fac-4b65-9799-7b6f18bfa6c1", "category": "Exclusion", "text": "Enrolled in another interventional clinical study or received an investigational treatment within 30 days prior to the anticipated date of transplantation, unless documented approval obtained from Spo"}], "encounters": [{"id": "ENC-001", "name": "Screening - Within 3 weeks prior to CBU Shipment", "type": "Screening"}, {"id": "ENC-002", "name": "Prior to Conditioning", "type": "Screening"}, {"id": "ENC-003", "name": "Conditioning", "type": "Treatment"}, {"id": "ENC-004", "name": "Day 0 Pre-Transplant", "type": "Treatment"}, {"id": "ENC-005", "name": "Day 0 Post-Transplant", "type": "Treatment"}, {"id": "ENC-006", "name": "Day 7", "type": "Treatment"}, {"id": "ENC-007", "name": "Day 14", "type": "Treatment"}, {"id": "ENC-008", "name": "Day 21", "type": "Treatment"}, {"id": "ENC-009", "name": "Day 28", "type": "Treatment"}, {"id": "ENC-010", "name": "Day 42", "type": "Treatment"}, {"id": "ENC-011", "name": "Day 100", "type": "Follow-up"}, {"id": "ENC-012", "name": "Day 180", "type": "Follow-up"}, {"id": "ENC-013", "name": "Day 365", "type": "Follow-up"}, {"id": "ENC-014", "name": "Day 730", "type": "Follow-up"}]}, "sadm": {"objectives": [{"id": "obj_primary", "text": "To assess the time from transplant to neutrophil engraftment in patients with hematological malignancies receiving omidubicel (an in vitro expanded cord blood unit) as allogeneic stem cell transplantation.", "level": "Primary", "endpoints": ["ep_001"], "notes": null, "sap_section_ref": "1.2, 5.1"}, {"id": "obj_secondary", "text": "To evaluate secondary transplant outcomes including platelet engraftment, survival, graft-versus-host disease, graft failure, disease relapse, donor chimerism, and safety and tolerability of omidubicel.", "level": "Secondary", "endpoints": ["ep_002", "ep_003", "ep_004", "ep_005", "ep_006", "ep_007", "ep_008", "ep_009", "ep_010", "ep_011", "ep_012", "ep_013", "ep_014", "ep_015"], "notes": null, "sap_section_ref": "2.2, 5.2"}], "endpoints": [{"id": "ep_001", "name": "Time to Neutrophil Engraftment", "description": "Time from transplant to the first of 3 consecutive days with ANC >= 0.5 x 10^9/L, measured by Day 42 post-transplant. Primary graft failure is defined as failure to achieve this by Day 42; infusion of a second stem cell product on or before Day 42 is also considered primary graft failure.", "endpointType": "Primary", "isPrimaryEndpointFlag": true, "notes": null, "sap_section_ref": "2.2, 5.1"}, {"id": "ep_002", "name": "Time to Platelet Engraftment >20,000 cells/ul", "description": "Time from transplant to the first of 3 consecutive measurements (on different days) with platelet count >= 20,000 cells/ul and no platelet transfusion in the preceding 7 days (counting the engraftment day as one of the 7 days).", "endpointType": "Secondary", "isPrimaryEndpointFlag": false, "notes": null, "sap_section_ref": "2.2, 5.2.1.1"}, {"id": "ep_003", "name": "Time to Platelet Engraftment >50,000 cells/ul", "description": "Time from transplant to the first of 3 consecutive measurements (on different days) with platelet count >= 50,000 cells/ul and no platelet transfusion in the preceding 7 days (counting the engraftment day as one of the 7 days).", "endpointType": "Secondary", "isPrimaryEndpointFlag": false, "notes": null, "sap_section_ref": "2.2, 5.2.1.2"}, {"id": "ep_004", "name": "Non-Relapse Mortality", "description": "Any death not preceded by disease relapse, measured from date of transplant. Estimated via cumulative incidence curve with relapse as competing risk.", "endpointType": "Secondary", "isPrimaryEndpointFlag": false, "notes": null, "sap_section_ref": "2.2, 5.2.2"}, {"id": "ep_005", "name": "Overall Survival", "description": "Time from date of transplantation to death from any cause. Estimated via Kaplan-Meier curve with 95% CI at 180, 365, and 730 days post-transplant. Loss to follow-up is a censoring event.", "endpointType": "Secondary", "isPrimaryEndpointFlag": false, "notes": null, "sap_section_ref": "2.2, 5.2.3"}, {"id": "ep_006", "name": "Disease-Free Survival", "description": "Survival without disease relapse or death from any cause, whichever occurs first. Event time is from transplant to relapse or death; loss to follow-up is a censoring event. Estimated via Kaplan-Meier with 95% CI at 365 and 730 days post-transplant.", "endpointType": "Secondary", "isPrimaryEndpointFlag": false, "notes": null, "sap_section_ref": "2.2, 5.2.4"}, {"id": "ep_007", "name": "Donor Chimerism", "description": "Proportion of host and/or omidubicel chimerism measured at Days 42, 100, and 730 post-transplant in patients with neutrophil engraftment. Proportion and cumulative incidence of patients with >= 95% donor chimerism at each timepoint will be presented. Patients who relapsed, had graft failure, or died before sample collection are excluded for that visit.", "endpointType": "Secondary", "isPrimaryEndpointFlag": false, "notes": null, "sap_section_ref": "2.2, 5.2.5"}, {"id": "ep_008", "name": "Secondary Graft Failure", "description": "Loss of graft after initial neutrophil engraftment. Estimated via cumulative incidence curve; death, relapse, and primary engraftment failure are competing events. Patients with primary graft failure as the first competing risk event receive a competing risk date of Day 43.", "endpointType": "Secondary", "isPrimaryEndpointFlag": false, "notes": null, "sap_section_ref": "2.2, 5.2.6"}, {"id": "ep_009", "name": "Acute GvHD Grade II-IV", "description": "Time to first occurrence of acute graft-versus-host disease grade II-IV following transplant. Only events with confirmed neutrophil engraftment are included. Estimated via cumulative incidence curve with 95% CI at Day 100; competing events: death, failure to achieve neutrophil engraftment, secondary graft failure, and relapse.", "endpointType": "Secondary", "isPrimaryEndpointFlag": false, "notes": null, "sap_section_ref": "2.2, 6.5.1.1"}, {"id": "ep_010", "name": "Acute GvHD Grade III-IV", "description": "Time to first occurrence of acute GvHD grade III-IV following transplant. Analysis mirrors ep_009 with the event restricted to grade III-IV. Only events with confirmed neutrophil engraftment are included.", "endpointType": "Secondary", "isPrimaryEndpointFlag": false, "notes": null, "sap_section_ref": "2.2, 6.5.1.2"}, {"id": "ep_011", "name": "Chronic GvHD", "description": "Time to first occurrence of chronic GvHD following transplant. Events reported without neutrophil engraftment are excluded. Summarized by maximum severity in a patient listing. Cumulative incidence curve computed; competing events: death, failure to achieve neutrophil engraftment, secondary graft failure, and relapse.", "endpointType": "Secondary", "isPrimaryEndpointFlag": false, "notes": null, "sap_section_ref": "2.2, 6.5.2, 6.5.2.1"}, {"id": "ep_012", "name": "Disease Relapse", "description": "Time from transplant to disease relapse. Estimated via cumulative incidence curve with 95% CI at 365 and 730 days post-transplant. Death without relapse is a competing risk.", "endpointType": "Secondary", "isPrimaryEndpointFlag": false, "notes": null, "sap_section_ref": "2.2, 5.2.7"}, {"id": "ep_013", "name": "Safety and Tolerability of Omidubicel", "description": "Descriptive summary of adverse events, infusion reactions, treatment-emergent adverse events, maximum severity of AEs by SOC/PT, deaths, vital signs, clinical laboratory evaluations, and GvHD. No formal statistical testing is performed.", "endpointType": "Secondary", "isPrimaryEndpointFlag": false, "notes": null, "sap_section_ref": "2.2, 6"}, {"id": "ep_014", "name": "Graft Versus Host Disease-Free, Relapse-Free Survival (GRFS)", "description": "Composite endpoint defined as first occurrence of acute GvHD Grade III-IV, chronic GvHD, disease relapse, or death from any cause. Estimated via Kaplan-Meier curve with 95% CI.", "endpointType": "Secondary", "isPrimaryEndpointFlag": false, "notes": null, "sap_section_ref": "2.2, 5.2.8"}, {"id": "ep_015", "name": "Chronic Graft Versus Host Disease-Free, Relapse-Free Survival (cGRFS)", "description": "Composite endpoint defined as first occurrence of chronic GvHD, disease relapse, or death from any cause. Estimated via Kaplan-Meier curve with 95% CI.", "endpointType": "Secondary", "isPrimaryEndpointFlag": false, "notes": null, "sap_section_ref": "2.2, 5.2.9"}], "estimands": [{"id": "est_001", "analysisPopulation": "ap_001", "variableOfInterest": "ep_001", "intercurrentEvents": ["ice_001", "ice_002", "ice_003"], "summaryMeasure": "Cumulative Incidence", "populationLevelSummary": "Cumulative incidence of neutrophil engraftment by Day 42 in transplanted patients, accounting for death, second transplant, and relapse as competing risks. Minimum, median, and maximum time to engraftment also reported. Patients without engraftment and no competing risk by Day 101 are censored at Day 101 or day of loss to follow-up if earlier.", "sap_section_ref": "5.1, 5.1.1"}, {"id": "est_002", "analysisPopulation": "ap_001", "variableOfInterest": "ep_002", "intercurrentEvents": ["ice_001", "ice_003", "ice_004"], "summaryMeasure": "Cumulative Incidence", "populationLevelSummary": "Cumulative incidence of platelet engraftment > 20,000 cells/ul with death, relapse, and second transplant as competing events. Minimum, median, and maximum time also presented.", "sap_section_ref": "5.2.1.1"}, {"id": "est_003", "analysisPopulation": "ap_001", "variableOfInterest": "ep_003", "intercurrentEvents": ["ice_001", "ice_003", "ice_004"], "summaryMeasure": "Cumulative Incidence", "populationLevelSummary": "Cumulative incidence of platelet engraftment > 50,000 cells/ul with death, relapse, and second transplant as competing events. Minimum, median, and maximum time also presented.", "sap_section_ref": "5.2.1.2"}, {"id": "est_004", "analysisPopulation": "ap_001", "variableOfInterest": "ep_004", "intercurrentEvents": ["ice_003"], "summaryMeasure": "Cumulative Incidence", "populationLevelSummary": "Cumulative incidence of non-relapse mortality (death not preceded by relapse) with relapse as the sole competing risk.", "sap_section_ref": "5.2.2"}, {"id": "est_005", "analysisPopulation": "ap_001", "variableOfInterest": "ep_005", "intercurrentEvents": ["ice_005"], "summaryMeasure": "Kaplan-Meier Estimate", "populationLevelSummary": "Kaplan-Meier overall survival estimate with 95% CI at 180, 365, and 730 days post-transplant. Loss to follow-up is a censoring event.", "sap_section_ref": "5.2.3"}, {"id": "est_006", "analysisPopulation": "ap_001", "variableOfInterest": "ep_006", "intercurrentEvents": ["ice_001", "ice_003", "ice_005"], "summaryMeasure": "Kaplan-Meier Estimate", "populationLevelSummary": "Kaplan-Meier disease-free survival estimate with 95% CI at 365 and 730 days post-transplant. Event is relapse or death, whichever occurs first; loss to follow-up is a censoring event.", "sap_section_ref": "5.2.4"}, {"id": "est_007", "analysisPopulation": "ap_001", "variableOfInterest": "ep_007", "intercurrentEvents": ["ice_011"], "summaryMeasure": "Proportion", "populationLevelSummary": "Proportion of transplanted patients with >= 95% donor chimerism at Days 42, 100, and 730 post-transplant, restricted to patients with neutrophil engraftment. Patients who relapsed, had graft failure, or died before sample collection are excluded from the denominator for that visit.", "sap_section_ref": "5.2.5"}, {"id": "est_008", "analysisPopulation": "ap_001", "variableOfInterest": "ep_008", "intercurrentEvents": ["ice_001", "ice_003", "ice_006"], "summaryMeasure": "Cumulative Incidence", "populationLevelSummary": "Cumulative incidence of secondary graft failure with death, relapse, and primary engraftment failure as competing events. Patients with primary graft failure as first competing event receive a competing risk date of Day 43.", "sap_section_ref": "5.2.6"}, {"id": "est_009", "analysisPopulation": "ap_001", "variableOfInterest": "ep_012", "intercurrentEvents": ["ice_001"], "summaryMeasure": "Cumulative Incidence", "populationLevelSummary": "Cumulative incidence of disease relapse with 95% CI at 365 and 730 days post-transplant. Death without relapse is a competing risk.", "sap_section_ref": "5.2.7"}, {"id": "est_010", "analysisPopulation": "ap_001", "variableOfInterest": "ep_009", "intercurrentEvents": ["ice_001", "ice_003", "ice_007", "ice_008"], "summaryMeasure": "Cumulative Incidence", "populationLevelSummary": "Cumulative incidence of acute GvHD grade II-IV with 95% CI at Day 100 post-transplant. Only events with confirmed neutrophil engraftment included. Competing events: death, failure to achieve neutrophil engraftment, secondary graft failure, relapse.", "sap_section_ref": "6.5.1.1"}, {"id": "est_011", "analysisPopulation": "ap_001", "variableOfInterest": "ep_010", "intercurrentEvents": ["ice_001", "ice_003", "ice_007", "ice_008"], "summaryMeasure": "Cumulative Incidence", "populationLevelSummary": "Mirrors est_010 with the event restricted to acute GvHD grade III-IV.", "sap_section_ref": "6.5.1.2"}, {"id": "est_012", "analysisPopulation": "ap_001", "variableOfInterest": "ep_011", "intercurrentEvents": ["ice_001", "ice_003", "ice_007", "ice_008"], "summaryMeasure": "Cumulative Incidence", "populationLevelSummary": "Cumulative incidence of chronic GvHD following transplant. Only events with confirmed neutrophil engraftment included. Competing events: death, failure to achieve neutrophil engraftment, secondary graft failure, relapse.", "sap_section_ref": "6.5.2.1"}, {"id": "est_013", "analysisPopulation": "ap_001", "variableOfInterest": "ep_014", "intercurrentEvents": ["ice_001", "ice_003", "ice_009", "ice_010"], "summaryMeasure": "Kaplan-Meier Estimate", "populationLevelSummary": "Kaplan-Meier GRFS estimate with 95% CI. Event is first occurrence of acute GvHD Grade III-IV, chronic GvHD, relapse, or death from any cause.", "sap_section_ref": "5.2.8"}, {"id": "est_014", "analysisPopulation": "ap_001", "variableOfInterest": "ep_015", "intercurrentEvents": ["ice_001", "ice_003", "ice_010"], "summaryMeasure": "Kaplan-Meier Estimate", "populationLevelSummary": "Kaplan-Meier cGRFS estimate with 95% CI. Event is first occurrence of chronic GvHD, relapse, or death from any cause.", "sap_section_ref": "5.2.9"}, {"id": "est_015", "analysisPopulation": "ap_001", "variableOfInterest": "ep_013", "intercurrentEvents": ["ice_001"], "summaryMeasure": "Descriptive", "populationLevelSummary": "Descriptive summary of safety and tolerability of omidubicel in transplanted patients. All analyses are descriptive; no formal testing is performed. ice_001 (death) is a nominal intercurrentEvent entry to satisfy schema cardinality 1..*.", "sap_section_ref": "6", "_note": "NOMINAL ENTRY \u2014 est_015 created to give saa_015 (safety descriptive approach) a dedicated estimand, avoiding dual-reference to est_007. summaryMeasure 'Descriptive' is a schema extension value; no standard CNEW code exists for purely descriptive analyses."}], "analysisPopulations": [{"id": "ap_001", "name": "Transplanted Patients", "populationType": "Other", "inclusionCriteria": "Enrolled in the study AND received an omidubicel transplantation.", "exclusionCriteria": null, "isPrimary": true, "subsetOf": ["pd_002"], "sap_section_ref": "3.2"}, {"id": "ap_002", "name": "All Patients", "populationType": "Other", "inclusionCriteria": "Any patient who provided informed consent and was enrolled in the study, regardless of whether transplantation was received.", "exclusionCriteria": null, "isPrimary": false, "subsetOf": [], "sap_section_ref": "3.2"}], "populationDefinitions": [{"id": "pd_001", "name": "Transplanted Patients", "description": "Any patient enrolled who received an omidubicel transplantation, regardless of subsequent withdrawal from the study.", "sap_section_ref": "3.2"}, {"id": "pd_002", "name": "All Patients", "description": "Any patient enrolled regardless of whether they received an omidubicel transplantation or subsequently withdrew from the study.", "sap_section_ref": "3.2"}], "arms": [{"id": "arm_001", "name": "Omidubicel Single-Arm", "description": "Single open-label, non-randomized treatment arm. All enrolled patients who do not have a suitably matched stem cell donor receive a single omidubicel (in vitro expanded cord blood unit) transplantation.", "sap_section_ref": "2.1, 2.4.2"}], "interventions": [{"id": "int_001", "name": "Omidubicel", "description": "In vitro expanded umbilical cord blood (UCB) from a single cord blood unit, formerly known as NiCord and CordIn. The UCB is HLA-matched at 4-6/6 HLA class I (HLA-A & HLA-B, low resolution) and II (HLA-DRB1, high resolution) loci, with a minimum TNC of 1.8 x 10^9 and at least 1.5 x 10^7/kg TNC and at least 8 x 10^6 CD34+ cells. Expanded by Gamida Cell Ltd and cryopreserved prior to shipment to the transplant centre. All patients receive a single transplantation; occurrence and timing are recorded.", "interventionType": "Biological", "dose": "Single transplantation (minimum TNC 1.8 x 10^9; >= 1.5 x 10^7/kg TNC; >= 8 x 10^6 CD34+)", "route": "Cord transplant (intravenous infusion)", "sap_section_ref": "2.1, 4.4"}], "epochs": [{"id": "epoch_001", "name": "Screening", "description": "Period from identification of qualifying cord blood units and ICF signing through eligibility confirmation prior to transplantation.", "sap_section_ref": "2.1"}, {"id": "epoch_002", "name": "Transplantation", "description": "Day 0 \u2014 the day of omidubicel infusion, which serves as the reference date for all post-transplant study day calculations.", "sap_section_ref": "2.1, 3.1.1"}, {"id": "epoch_003", "name": "Post-Transplantation Follow-up", "description": "Scheduled study visits at Days 7, 14, 21, 28, 42, 100, 180, 365, and 730 post-transplant. Full schedule of events is defined in Section 7.9 of the protocol.", "sap_section_ref": "2.1, 2.3"}], "ices": [{"id": "ice_001", "name": "Death (Any Cause)", "description": "Death from any cause occurring after transplantation and prior to the endpoint event of interest.", "strategy": "Composite", "strategyDescription": "Treated as a competing risk in all cumulative incidence function analyses (est_001, est_002, est_003, est_004, est_008, est_009, est_010, est_011, est_012). Treated as an event component in all Kaplan-Meier composite endpoints (est_005, est_006, est_013, est_014).", "sap_section_ref": "5.1.1, 5.2.2, 5.2.3, 5.2.4, 5.2.6, 5.2.7, 5.2.8, 5.2.9, 6.5.1.1, 6.5.2.1"}, {"id": "ice_002", "name": "Second Transplant on or Before Day 42", "description": "Infusion of a second stem cell product on or prior to Day 42 post-transplant, in the absence of prior documented neutrophil engraftment. Constitutes primary graft failure.", "strategy": "Composite", "strategyDescription": "Treated as a competing risk at the time it occurs if prior to neutrophil engraftment (est_001). \"No transplant\" is additionally set as a competing risk at Day 0 in the neutrophil engraftment CIF analysis.", "sap_section_ref": "5.1, 5.1.1"}, {"id": "ice_003", "name": "Disease Relapse", "description": "Return or progression of the underlying hematological malignancy after transplantation.", "strategy": "Composite", "strategyDescription": "Treated as a competing risk in CIF analyses for neutrophil engraftment (est_001), platelet engraftment (est_002, est_003), non-relapse mortality (est_004), secondary graft failure (est_008), disease relapse (est_009), and GvHD endpoints (est_010, est_011, est_012). Treated as an event component in KM composites GRFS (est_013) and cGRFS (est_014), and as co-event in DFS (est_006).", "sap_section_ref": "5.1.1, 5.2.1.1, 5.2.1.2, 5.2.2, 5.2.4, 5.2.6, 5.2.7, 5.2.8, 5.2.9, 6.5.1.1, 6.5.2.1"}, {"id": "ice_004", "name": "Second Transplant (Post-Engraftment)", "description": "Infusion of an additional stem cell product after documented neutrophil engraftment, including when it occurs on or before Day 42 post-transplant. Constitutes secondary graft failure rather than primary graft failure.", "strategy": "Composite", "strategyDescription": "Treated as a competing risk in platelet engraftment analyses (est_002, est_003). Analytically distinct from ice_002 by virtue of occurring after confirmed engraftment.", "sap_section_ref": "5.1, 5.2.1.1, 5.2.1.2"}, {"id": "ice_005", "name": "Loss to Follow-up", "description": "A patient who is lost to follow-up. The day of loss is defined as the day after the date of last study contact.", "strategy": "While on Treatment", "strategyDescription": "Acts as a censoring event in all Kaplan-Meier analyses (overall survival est_005, disease-free survival est_006, GRFS est_013, cGRFS est_014). In the neutrophil engraftment CIF, patients without engraftment and no competing risk by Day 101 are censored at Day 101 or day of loss to follow-up, whichever is earlier.", "sap_section_ref": "3.1.1, 5.1.1, 5.2.3, 5.2.4"}, {"id": "ice_006", "name": "Primary Engraftment Failure", "description": "Failure to achieve neutrophil engraftment by Day 42 post-transplant. Patients with primary graft failure as the first competing risk event receive a competing risk date of Day 43.", "strategy": "Composite", "strategyDescription": "Treated as a competing risk in the secondary graft failure analysis (est_008). Day 43 is assigned as the competing risk date when primary engraftment failure is the first competing event.", "sap_section_ref": "5.1, 5.2.6"}, {"id": "ice_007", "name": "Failure to Achieve Neutrophil Engraftment", "description": "Absence of neutrophil engraftment at the time of GvHD assessment. Acute and chronic GvHD events reported without confirmed neutrophil engraftment are not counted as events.", "strategy": "Composite", "strategyDescription": "Treated as a competing risk in all GvHD cumulative incidence analyses (est_010, est_011, est_012).", "sap_section_ref": "6.5, 6.5.1.1, 6.5.2, 6.5.2.1"}, {"id": "ice_008", "name": "Secondary Graft Failure (as competing risk)", "description": "Loss of graft after initial engraftment, when occurring prior to a GvHD event of interest.", "strategy": "Composite", "strategyDescription": "Treated as a competing risk in acute GvHD grade II-IV (est_010), acute GvHD grade III-IV (est_011), and chronic GvHD (est_012) analyses.", "sap_section_ref": "6.5.1.1, 6.5.1.2, 6.5.2.1"}, {"id": "ice_009", "name": "Acute GvHD Grade III-IV (composite event)", "description": "First occurrence of acute graft-versus-host disease grade III-IV following transplantation, as a component event of the GRFS composite.", "strategy": "Composite", "strategyDescription": "One of four component events in the GRFS composite endpoint (est_013). Whichever component occurs first constitutes the GRFS event.", "sap_section_ref": "5.2.8"}, {"id": "ice_010", "name": "Chronic GvHD (composite event)", "description": "First occurrence of chronic graft-versus-host disease following transplantation, as a component event of GRFS and cGRFS composites.", "strategy": "Composite", "strategyDescription": "Component event in GRFS (est_013) and cGRFS (est_014). Whichever component occurs first constitutes the composite event.", "sap_section_ref": "5.2.8, 5.2.9"}, {"id": "ice_011", "name": "Pre-Visit Exclusion \u2014 Donor Chimerism", "description": "A patient who failed to receive a transplant, relapsed, had graft failure, or died before the chimerism sample is collected for the Day 42, 100, or 730 visit. Such patients are excluded from the chimerism analysis for that specific visit.", "strategy": "While on Treatment", "strategyDescription": "SCHEMA GAP NOTE: This is not a competing risk or composite event in the ICH E9(R1) sense \u2014 it is a visit-level exclusion rule applied to a proportion-based endpoint (est_007, Donor Chimerism). This nominal entry is created to satisfy the Estimand.intercurrentEvents cardinality constraint of 1..*. The operative handling is: exclude the patient from the denominator for the affected visit; the patient may still contribute to other visits. A future schema revision for proportion-at-timepoint endpoints should allow intercurrentEvents: null or introduce a dedicated VisitExclusionRule class.", "sap_section_ref": "5.2.5"}], "censoringRules": [{"id": "cr_001", "eventDefinition": "Neutrophil engraftment: first of 3 consecutive days with ANC >= 0.5 x 10^9/L by Day 42 post-transplant. No transplant is set as a competing risk at Day 0.", "censoringReason": "Patients without engraftment and without a competing risk event (death, second transplant, relapse) by Day 101 are censored at Day 101 post-transplant, or at day of loss to follow-up if that occurs before Day 101.", "censoringDate": "Last Assessment Date", "competingRisksHandling": "Fine-Gray Sub-distribution", "appliesToEstimand": "est_001", "sap_section_ref": "5.1.1"}, {"id": "cr_002", "eventDefinition": "Platelet engraftment > 20,000 cells/ul: first of 3 consecutive measurements (different days) with platelet count >= 20,000 cells/ul and no platelet transfusion in the preceding 7 days.", "censoringReason": "Patients who do not achieve the event are censored; death, relapse, and second transplant are competing events handled via CIF.", "censoringDate": "Last Assessment Date", "competingRisksHandling": "Fine-Gray Sub-distribution", "appliesToEstimand": "est_002", "sap_section_ref": "5.2.1.1"}, {"id": "cr_003", "eventDefinition": "Platelet engraftment > 50,000 cells/ul: first of 3 consecutive measurements (different days) with platelet count >= 50,000 cells/ul and no platelet transfusion in the preceding 7 days.", "censoringReason": "Patients who do not achieve the event are censored; death, relapse, and second transplant are competing events handled via CIF.", "censoringDate": "Last Assessment Date", "competingRisksHandling": "Fine-Gray Sub-distribution", "appliesToEstimand": "est_003", "sap_section_ref": "5.2.1.2"}, {"id": "cr_004", "eventDefinition": "Non-relapse mortality: death not preceded by disease relapse.", "censoringReason": "Relapse is a competing risk handled via CIF; patients alive and relapse-free at last contact are implicitly censored.", "censoringDate": "Last Known Alive Date", "competingRisksHandling": "Fine-Gray Sub-distribution", "appliesToEstimand": "est_004", "sap_section_ref": "5.2.2"}, {"id": "cr_005", "eventDefinition": "Overall survival: death from any cause. Time measured from date of transplantation.", "censoringReason": "Loss to follow-up. Day of loss is defined as the day after the date of last study contact.", "censoringDate": "Last Known Alive Date", "competingRisksHandling": null, "appliesToEstimand": "est_005", "sap_section_ref": "5.2.3"}, {"id": "cr_006", "eventDefinition": "Disease-free survival: relapse or death from any cause, whichever occurs first. Time measured from transplant.", "censoringReason": "Loss to follow-up. Day of loss is defined as the day after the date of last study contact.", "censoringDate": "Last Known Alive Date", "competingRisksHandling": null, "appliesToEstimand": "est_006", "sap_section_ref": "5.2.4"}, {"id": "cr_007", "eventDefinition": "Secondary graft failure: loss of graft after initial neutrophil engraftment. Patients with primary graft failure as the first competing event receive a competing risk date of Day 43.", "censoringReason": "Patients without secondary graft failure and without a competing risk event are implicitly censored at last contact; competing events (death, relapse, primary engraftment failure) are handled via CIF.", "censoringDate": "Last Assessment Date", "competingRisksHandling": "Fine-Gray Sub-distribution", "appliesToEstimand": "est_008", "sap_section_ref": "5.2.6"}, {"id": "cr_008", "eventDefinition": "Disease relapse: return or progression of the underlying hematological malignancy after transplantation. CIF estimate with 95% CI at 365 and 730 days post-transplant.", "censoringReason": "Death without relapse is a competing risk handled via CIF; patients alive and relapse-free at last contact are implicitly censored.", "censoringDate": "Last Assessment Date", "competingRisksHandling": "Fine-Gray Sub-distribution", "appliesToEstimand": "est_009", "sap_section_ref": "5.2.7"}, {"id": "cr_009", "eventDefinition": "Acute GvHD grade II-IV: first occurrence of acute GvHD grade II-IV following transplant, in patients with confirmed neutrophil engraftment. 95% CI provided at Day 100 post-transplant.", "censoringReason": "Death, failure to achieve neutrophil engraftment, secondary graft failure, and relapse are competing events handled via CIF. Events without confirmed neutrophil engraftment are excluded entirely (not censored).", "censoringDate": "Last Assessment Date", "competingRisksHandling": "Fine-Gray Sub-distribution", "appliesToEstimand": "est_010", "sap_section_ref": "6.5.1.1"}, {"id": "cr_010", "eventDefinition": "Acute GvHD grade III-IV: first occurrence of acute GvHD grade III-IV following transplant, in patients with confirmed neutrophil engraftment. Analysis mirrors cr_009 with event restricted to grade III-IV.", "censoringReason": "Same competing events as cr_009: death, failure to achieve neutrophil engraftment, secondary graft failure, and relapse.", "censoringDate": "Last Assessment Date", "competingRisksHandling": "Fine-Gray Sub-distribution", "appliesToEstimand": "est_011", "sap_section_ref": "6.5.1.2"}, {"id": "cr_011", "eventDefinition": "Chronic GvHD: first occurrence of chronic GvHD following transplant, in patients with confirmed neutrophil engraftment.", "censoringReason": "Death, failure to achieve neutrophil engraftment, secondary graft failure, and relapse are competing events handled via CIF. Events without confirmed neutrophil engraftment are excluded entirely.", "censoringDate": "Last Assessment Date", "competingRisksHandling": "Fine-Gray Sub-distribution", "appliesToEstimand": "est_012", "sap_section_ref": "6.5.2.1"}, {"id": "cr_012", "eventDefinition": "GRFS: first occurrence of acute GvHD grade III-IV, chronic GvHD, disease relapse, or death from any cause \u2014 whichever occurs first.", "censoringReason": "Patients without any component event at last contact are censored. Loss to follow-up is a censoring event.", "censoringDate": "Last Known Alive Date", "competingRisksHandling": null, "appliesToEstimand": "est_013", "sap_section_ref": "5.2.8"}, {"id": "cr_013", "eventDefinition": "cGRFS: first occurrence of chronic GvHD, disease relapse, or death from any cause \u2014 whichever occurs first.", "censoringReason": "Patients without any component event at last contact are censored. Loss to follow-up is a censoring event.", "censoringDate": "Last Known Alive Date", "competingRisksHandling": null, "appliesToEstimand": "est_014", "sap_section_ref": "5.2.9"}], "saa": [{"id": "saa_001", "methodType": "Cumulative Incidence Function", "modelDescription": "Cumulative incidence function (CIF) for neutrophil engraftment with death, second transplant before Day 42, and relapse as competing risks. No transplant is set as a competing risk at Day 0. Patients failing engraftment with no competing risk by Day 43 receive a competing risk date of Day 43. Patients without engraftment and no competing risk by Day 101 are censored at Day 101 or day of loss to follow-up if earlier. Min, median, max time to engraftment reported alongside CIF.", "covariates": null, "estimationMethod": null, "confidenceIntervalLevel": null, "appliesToEstimand": ["est_001"], "appliesToPopulation": "ap_001", "sap_section_ref": "5.1.1"}, {"id": "saa_002", "methodType": "Cumulative Incidence Function", "modelDescription": "CIF for platelet engraftment > 20,000 cells/ul with death, relapse, and second transplant as competing events. Min, median, max time also presented.", "covariates": null, "estimationMethod": null, "confidenceIntervalLevel": null, "appliesToEstimand": ["est_002"], "appliesToPopulation": "ap_001", "sap_section_ref": "5.2.1.1"}, {"id": "saa_003", "methodType": "Cumulative Incidence Function", "modelDescription": "CIF for platelet engraftment > 50,000 cells/ul with death, relapse, and second transplant as competing events. Min, median, max time also presented.", "covariates": null, "estimationMethod": null, "confidenceIntervalLevel": null, "appliesToEstimand": ["est_003"], "appliesToPopulation": "ap_001", "sap_section_ref": "5.2.1.2"}, {"id": "saa_004", "methodType": "Cumulative Incidence Function", "modelDescription": "CIF for non-relapse mortality (death not preceded by relapse) with relapse as the sole competing risk.", "covariates": null, "estimationMethod": null, "confidenceIntervalLevel": null, "appliesToEstimand": ["est_004"], "appliesToPopulation": "ap_001", "sap_section_ref": "5.2.2"}, {"id": "saa_005", "methodType": "Kaplan-Meier", "modelDescription": "Kaplan-Meier overall survival curve with 95% CI estimated at 180, 365, and 730 days post-transplant. Loss to follow-up is a censoring event.", "covariates": null, "estimationMethod": null, "confidenceIntervalLevel": 0.95, "appliesToEstimand": ["est_005"], "appliesToPopulation": "ap_001", "sap_section_ref": "5.2.3"}, {"id": "saa_006", "methodType": "Kaplan-Meier", "modelDescription": "Kaplan-Meier disease-free survival curve with 95% CI at 365 and 730 days post-transplant. Event is relapse or death (whichever first); loss to follow-up is censoring.", "covariates": null, "estimationMethod": null, "confidenceIntervalLevel": 0.95, "appliesToEstimand": ["est_006"], "appliesToPopulation": "ap_001", "sap_section_ref": "5.2.4"}, {"id": "saa_007", "methodType": "Descriptive \u2014 Proportion", "modelDescription": "Proportion of patients with >= 95% donor chimerism at Days 42, 100, and 730 post-transplant, restricted to patients with neutrophil engraftment. Cumulative incidence of >= 95% donor chimerism also presented at each timepoint. Patients who relapsed, had graft failure, or died before sample collection are excluded from the denominator for that visit.", "covariates": null, "estimationMethod": null, "confidenceIntervalLevel": null, "appliesToEstimand": ["est_007"], "appliesToPopulation": "ap_001", "sap_section_ref": "5.2.5"}, {"id": "saa_008", "methodType": "Cumulative Incidence Function", "modelDescription": "CIF for secondary graft failure with death, relapse, and primary engraftment failure as competing events. Patients with primary graft failure as the first competing event receive a competing risk date of Day 43. Results presented in both tabular and graphical form.", "covariates": null, "estimationMethod": null, "confidenceIntervalLevel": null, "appliesToEstimand": ["est_008"], "appliesToPopulation": "ap_001", "sap_section_ref": "5.2.6"}, {"id": "saa_009", "methodType": "Cumulative Incidence Function", "modelDescription": "CIF for disease relapse with 95% CI at 365 and 730 days post-transplant. Death without relapse is the sole competing risk.", "covariates": null, "estimationMethod": null, "confidenceIntervalLevel": 0.95, "appliesToEstimand": ["est_009"], "appliesToPopulation": "ap_001", "sap_section_ref": "5.2.7"}, {"id": "saa_010", "methodType": "Cumulative Incidence Function", "modelDescription": "CIF for time to first acute GvHD grade II-IV with 95% CI at Day 100 post-transplant. Competing events: death, failure to achieve neutrophil engraftment, secondary graft failure, relapse. Events without confirmed neutrophil engraftment are excluded.", "covariates": null, "estimationMethod": null, "confidenceIntervalLevel": 0.95, "appliesToEstimand": ["est_010"], "appliesToPopulation": "ap_001", "sap_section_ref": "6.5.1.1"}, {"id": "saa_011", "methodType": "Cumulative Incidence Function", "modelDescription": "CIF for time to first acute GvHD grade III-IV. Same competing events and exclusion rule as saa_010; event restricted to grade III-IV.", "covariates": null, "estimationMethod": null, "confidenceIntervalLevel": 0.95, "appliesToEstimand": ["est_011"], "appliesToPopulation": "ap_001", "sap_section_ref": "6.5.1.2"}, {"id": "saa_012", "methodType": "Cumulative Incidence Function", "modelDescription": "CIF for time to first chronic GvHD following transplant. Competing events: death, failure to achieve neutrophil engraftment, secondary graft failure, relapse. Events without confirmed neutrophil engraftment are excluded.", "covariates": null, "estimationMethod": null, "confidenceIntervalLevel": null, "appliesToEstimand": ["est_012"], "appliesToPopulation": "ap_001", "sap_section_ref": "6.5.2.1"}, {"id": "saa_013", "methodType": "Kaplan-Meier", "modelDescription": "Kaplan-Meier GRFS curve with 95% CI. Event is first occurrence of acute GvHD grade III-IV, chronic GvHD, relapse, or death \u2014 whichever occurs first.", "covariates": null, "estimationMethod": null, "confidenceIntervalLevel": 0.95, "appliesToEstimand": ["est_013"], "appliesToPopulation": "ap_001", "sap_section_ref": "5.2.8"}, {"id": "saa_014", "methodType": "Kaplan-Meier", "modelDescription": "Kaplan-Meier cGRFS curve with 95% CI. Event is first occurrence of chronic GvHD, relapse, or death \u2014 whichever occurs first.", "covariates": null, "estimationMethod": null, "confidenceIntervalLevel": 0.95, "appliesToEstimand": ["est_014"], "appliesToPopulation": "ap_001", "sap_section_ref": "5.2.9"}, {"id": "saa_015", "methodType": "Descriptive \u2014 Summary Statistics", "modelDescription": "Descriptive safety analyses across all transplanted patients. Adverse events, infusion reactions, treatment-emergent AEs, maximum severity of AEs by SOC/PT, deaths, vital signs, clinical laboratory evaluations (value over time, change from baseline, shift tables), and GvHD summarized. No formal statistical testing. Proportions, frequencies, and patient listings presented.", "covariates": null, "estimationMethod": null, "confidenceIntervalLevel": null, "appliesToEstimand": ["est_015"], "appliesToPopulation": "ap_001", "sap_section_ref": "6"}], "saf": [{"id": "saf_001", "dictionary": "MedDRA", "reportingPeriod": "From transplantation (Day 0) through all post-transplant follow-up visits (Days 7, 14, 21, 28, 42, 100, 180, 365, 730). Safety evaluations are conducted on transplanted patients only (ap_001).", "gradeSystem": null, "adverseEventDefinitions": ["aed_001", "aed_002", "aed_003", "aed_004", "aed_005", "aed_006"], "sap_section_ref": "6"}], "aed": [{"id": "aed_001", "eventType": "All AEs", "treatmentEmergentRule": "Per ICH E6: any untoward medical occurrence in a clinical research participant administered a pharmaceutical product, regardless of causal relationship to study treatment. Includes any unfavorable and unintended sign, symptom, or disease temporally associated with use of the study product. Information collected includes: event description, time/date of onset, clinician's assessment of severity, relationship to study product, time/date of resolution/stabilization.", "severityGradingSystem": null, "causalityAssessment": true, "reportingThreshold": null, "sap_section_ref": "6.1"}, {"id": "aed_002", "eventType": "Serious AEs", "treatmentEmergentRule": "An AE is a SAE if it results in: death; a life-threatening event (places participant at immediate risk of death); inpatient hospitalisation or prolongation of existing hospitalisation; persistent or significant incapacity or substantial disruption of normal life functions; congenital anomaly/birth defect; or an important medical event requiring medical or surgical intervention to prevent a serious outcome.", "severityGradingSystem": null, "causalityAssessment": true, "reportingThreshold": null, "sap_section_ref": "6.1"}, {"id": "aed_003", "eventType": "AEs of Special Interest", "treatmentEmergentRule": "Any event occurring or worsening from the start of transplant infusion through 24 hours following the end of the transplant infusion, regardless of whether the transplant product was determined to cause the event. Described by nature and severity; maximum severity per patient tabulated.", "severityGradingSystem": null, "causalityAssessment": false, "reportingThreshold": null, "sap_section_ref": "6.1.1"}, {"id": "aed_004", "eventType": "Treatment-Related AEs", "treatmentEmergentRule": "Any adverse event that emerges during or after transplantation (onset on or after the date of transplantation). Proportion of patients with a treatment-emergent AE presented; patient listing generated.", "severityGradingSystem": null, "causalityAssessment": false, "reportingThreshold": null, "sap_section_ref": "6.1.2"}, {"id": "aed_005", "eventType": "AEs Leading to Discontinuation", "treatmentEmergentRule": "Maximum severity of each SOC/PT combination for any treatment-emergent adverse event, reported at the patient level. A separate table restricted to serious adverse events is also provided.", "severityGradingSystem": null, "causalityAssessment": false, "reportingThreshold": "Maximum severity per patient per SOC/PT combination", "sap_section_ref": "6.1.3"}, {"id": "aed_006", "eventType": "All AEs", "treatmentEmergentRule": "Death from any cause post-transplant. Primary cause of death summarised; patient-level listing provided with patient ID, cause of death, and death day post-transplantation.", "severityGradingSystem": null, "causalityAssessment": false, "reportingThreshold": null, "sap_section_ref": "6.2"}], "csc": [{"id": "csc_001", "parameter": "Vital Signs", "thresholdValue": "Refer to protocol-defined normal ranges", "direction": "Both", "referenceStandard": null, "appliesToTimepoint": "All post-transplant study visits. If multiple measurements taken on the same day/time, available measurements are averaged for analysis.", "sap_section_ref": "6.3", "_note": "NOMINAL thresholdValue \u2014 SAP names the parameter for tabulation but specifies no numeric thresholds."}, {"id": "csc_002", "parameter": "Serum Creatinine", "thresholdValue": "Refer to protocol-defined normal ranges", "direction": "High", "referenceStandard": "Protocol-defined normal ranges", "appliesToTimepoint": "All post-transplant study visits. If multiple measurements taken on same day/time, measurements are averaged. For multiple observations at a visit, the value closest to the planned visit date is used.", "sap_section_ref": "6.4", "_note": "NOMINAL thresholdValue \u2014 SAP lists parameter without numeric threshold."}, {"id": "csc_003", "parameter": "Total Bilirubin", "thresholdValue": "Refer to protocol-defined normal ranges", "direction": "High", "referenceStandard": "Protocol-defined normal ranges", "appliesToTimepoint": "All post-transplant study visits", "sap_section_ref": "6.4", "_note": "NOMINAL thresholdValue \u2014 SAP lists parameter without numeric threshold."}, {"id": "csc_004", "parameter": "Alkaline Phosphatase", "thresholdValue": "Refer to protocol-defined normal ranges", "direction": "High", "referenceStandard": "Protocol-defined normal ranges", "appliesToTimepoint": "All post-transplant study visits", "sap_section_ref": "6.4", "_note": "NOMINAL thresholdValue \u2014 SAP lists parameter without numeric threshold."}, {"id": "csc_005", "parameter": "SGOT (AST/SGOT)", "thresholdValue": "Refer to protocol-defined normal ranges", "direction": "High", "referenceStandard": "Protocol-defined normal ranges", "appliesToTimepoint": "All post-transplant study visits", "sap_section_ref": "6.4", "_note": "NOMINAL thresholdValue \u2014 SAP lists parameter without numeric threshold."}, {"id": "csc_006", "parameter": "SGPT (ALT/SGPT)", "thresholdValue": "Refer to protocol-defined normal ranges", "direction": "High", "referenceStandard": "Protocol-defined normal ranges", "appliesToTimepoint": "All post-transplant study visits", "sap_section_ref": "6.4", "_note": "NOMINAL thresholdValue \u2014 SAP lists parameter without numeric threshold."}, {"id": "csc_007", "parameter": "Magnesium", "thresholdValue": "Refer to protocol-defined normal ranges", "direction": "Both", "referenceStandard": "Protocol-defined normal ranges", "appliesToTimepoint": "All post-transplant study visits", "sap_section_ref": "6.4", "_note": "NOMINAL thresholdValue \u2014 SAP lists parameter without numeric threshold."}, {"id": "csc_008", "parameter": "White Blood Cells (WBC)", "thresholdValue": "Refer to protocol-defined normal ranges", "direction": "Both", "referenceStandard": "Protocol-defined normal ranges", "appliesToTimepoint": "All post-transplant study visits", "sap_section_ref": "6.4", "_note": "NOMINAL thresholdValue \u2014 SAP lists parameter without numeric threshold."}, {"id": "csc_009", "parameter": "Platelet", "thresholdValue": "Refer to protocol-defined normal ranges", "direction": "Both", "referenceStandard": "Protocol-defined normal ranges", "appliesToTimepoint": "All post-transplant study visits", "sap_section_ref": "6.4", "_note": "NOMINAL thresholdValue \u2014 SAP lists parameter without numeric threshold."}, {"id": "csc_010", "parameter": "Hemoglobin (Hb)", "thresholdValue": "Refer to protocol-defined normal ranges", "direction": "Both", "referenceStandard": "Protocol-defined normal ranges", "appliesToTimepoint": "All post-transplant study visits", "sap_section_ref": "6.4", "_note": "NOMINAL thresholdValue \u2014 SAP lists parameter without numeric threshold."}], "dhc": [{"id": "dhc_001", "baselineDefinition": null, "visitWindowRule": "For multiple observations at a visit, the assessment value closest to the planned visit date is used. If two assessments are equidistant to the scheduled visit, the later one is used.", "derivedVariableConvention": "Continuous variables summarized with: n, mean, SD (and/or median, quartiles, IQR as appropriate), maximum, minimum. Mean/SD reported to 1 decimal place greater than original data; minimum/maximum use same decimal places as original data. Categorical variables: frequency and percentage of observed levels. Proportions presented to 2 decimal places; percentages to 1 decimal place. Zero counts displayed as 0; zero percentages as 0. Dashes (\"-\") and \"NA\" denote not-applicable or structurally zero cells. \"NE\" (Not Estimable) used when a statistic is undefined (e.g. division by zero). Missing values displayed as null/empty cells in patient listings.", "outlierHandling": null, "studyDayCalculation": "Day 0 = date of transplantation. If a patient is lost to follow-up, the day of loss is defined as the day after the date of last study contact.", "sap_section_ref": "3.1.1, 3.1.2"}], "mds": [{"id": "mds_001", "strategyType": "MAR Complete Case", "numberOfDatasets": null, "justification": "No imputation will be done for missing data (Section 3.4). Statistics are based on non-missing sample sizes unless methods for analysing missing data have been pre-specified. Missing values are displayed as null/empty cells in patient listings. No ICH E9(R1) estimand framework is invoked; this is an EAP descriptive study with no hypothesis testing.", "imputationModel": null, "appliesTo": ["ap_001", "ap_002"], "appliesToEndpoint": null, "appliesToEstimand": null, "sap_section_ref": "3.4, 3.1.1"}], "pdh": [{"id": "pdh_001", "impactOnAnalysisSet": "Patient listings and summary tables will be presented for all protocol deviations recorded in the study. The SAP does not specify that any deviation category results in exclusion from an analysis population; no Per Protocol Set is defined. All analyses are performed on the Transplanted Patients population (ap_001) regardless of deviations.", "deviationCategory": "Minor", "reviewProcess": null, "affectsPopulation": ["ap_001"], "sap_section_ref": "4.5"}], "hyp": [{"id": "hyp_001", "hypothesisType": "Descriptive", "significanceLevel": 0.0, "testingSidedness": "Not Applicable", "nonInferiorityMargin": null, "nullHypothesisStatement": "NOMINAL ENTRY \u2014 No hypothesis testing is performed in this study. Section 3.1.1 explicitly states 'There will be no hypothesis testing.' All analyses are descriptive. This entry exists solely to satisfy schema cardinality 1..* on StatisticalHypothesis. significanceLevel=0.0 and testingSidedness='Not Applicable' are nominal values. The SADM schema cardinality of 1..* should be relaxed to 0..* for EAP, Phase 1, or purely descriptive observational studies.", "sap_section_ref": "3.1.1"}], "ssd": [{"id": "ssd_001", "estimatedTotalSample": 60, "power": 0.0, "minimumClinicallyRelevantEffect": null, "dropoutRate": null, "randomisationRatio": null, "assumptionSource": "Sample size was not determined by statistical power considerations. The estimate of approximately 60 transplanted patients is based on an approximation of the timelines to product licensure (Section 2.4.1). This is a non-randomized, open-label EAP study; no formal power calculation was performed. power=0.0 is a nominal value to satisfy schema cardinality=1 (Float).", "sap_section_ref": "2.4.1"}], "sw": [{"id": "sw_001", "softwareName": "SAS", "softwareVersion": "9.4 or above", "packageList": null, "sap_section_ref": "3.1.3"}]}}
+;
+
+// ─── SECTION DEFINITIONS ────────────────────────────────────────────────────
+const SECTIONS = [
+  { id:'objectives',    label:'Objectives',         icon:'fa-bullseye'       },
+  { id:'endpoints',     label:'Endpoints',          icon:'fa-flag'           },
+  { id:'estimands',     label:'Estimands',          icon:'fa-chart-line'     },
+  { id:'populations',   label:'Populations',        icon:'fa-users'          },
+  { id:'design',        label:'Arms & Epochs',      icon:'fa-diagram-project'},
+  { id:'interventions', label:'Interventions',      icon:'fa-syringe'        },
+  { id:'ices',          label:'Intercurrent Events',icon:'fa-bolt'           },
+  { id:'analysis',      label:'Analysis Methods',   icon:'fa-calculator'     },
+  { id:'safety',        label:'Safety',             icon:'fa-shield-halved'  },
+  { id:'eligibility',   label:'Eligibility',        icon:'fa-clipboard-check'},
+  { id:'conventions',   label:'Conventions & Misc', icon:'fa-gears'          },
+];
+
+let activeSection = 'objectives';
+let layout = 'side';
+let searchQ = '';
+
+// ─── CROSS-REFERENCE (protocol UUID → SADM id) ────────────────────────────
+const XREF = {
+  'd3798bd8-f4ff-4ff7-8b9b-8d93913ccb92': 'ep_001',
+  'bad42e0b-40d8-4044-bc16-e5bd9b59906d': 'ep_002',
+  '63c54719-3910-4915-af92-a5bbbcedee3b': 'ep_003',
+  '2fbbf8be-2ec3-4525-beef-9f45b1c229f6': 'ep_004',
+  'edbbd7a5-68ca-4299-8624-f7585889393c': 'ep_005',
+  '5eaa6f6c-231d-4584-a3f2-45c7b334345a': 'ep_006',
+  '29a07f9a-bd36-485f-b9fe-6daf24c688b6': 'ep_007',
+  '22201131-3c6e-4c40-97e5-101c95af5d9c': 'ep_008',
+  '7bef1d8a-ba54-4b9c-b2fc-9e979348531f': 'ep_009 + ep_010',
+  '329b91f4-1c0f-494a-affe-f2e832857dc2': 'ep_011',
+  'b0c59842-b277-4056-9b06-117f8f7f931c': 'ep_012',
+  'e9f43d15-7524-4ca2-8f45-798e51d9e417': 'ep_013',
+  '18689f21-ff0e-4f76-a25d-e2d1559fd63b': 'est_001',
+  'ed3a14bf-f38c-45db-babe-41d739cadb3c': 'est_002',
+  '271cdb2c-859b-4645-a777-d2810f7823c1': 'est_005',
+  'bbeddecb-65da-4c85-84d4-670a939b8c34': 'est_004',
+  '8a8ea36d-e6f1-4bf2-813b-c985a81aad1e': 'est_010 + est_011',
+  'b2585f41-a56d-489b-b061-fda25ba257ca': 'ap_001',
+  '89d20891-155b-42aa-aa83-bf9eab2a0284': 'ap_001 (coextensive)',
+  '11a018d2-7342-4e28-9892-742d193aaaf2': 'ap_002',
+  '3c69772b-02d2-42d7-9bf4-17233697a498': 'arm_001',
+  'e1372284-988e-4171-b6f1-bd143cb3ced5': 'epoch_001',
+  'ec693cf1-ad51-4fc4-b418-01021d9358ad': 'epoch_002 (collapsed)',
+  'e667fb9c-dfcc-4598-b687-d664efd5dd96': 'epoch_002',
+  '096e129c-032d-4eab-92f8-2ea8bc1ba312': 'epoch_003 (collapsed)',
+  'b22cb88b-a32c-48b4-8140-a1b179c4ce6d': 'epoch_003',
+};
+
+// ─── HELPERS ────────────────────────────────────────────────────────────────
+function shortId(id) { return id ? id.substring(0,8)+'…' : '—'; }
+function tag(text, cls) { return `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded font-mono ${cls}">${text}</span>`; }
+function usdmTag(id)  { return tag(shortId(id), 'usdm-badge'); }
+function sadmTag(id)  { return tag(id, 'sadm-badge'); }
+function xrefBadge(id){ const s = XREF[id]; if(!s) return ''; return `<span class="text-[10px] font-semibold split-badge px-1.5 py-0.5 rounded ml-1">→ ${s}</span>`; }
+function gapBadge(note){ return note ? `<span class="text-[10px] gap-badge px-1.5 py-0.5 rounded ml-1" title="${note}"><i class="fa-solid fa-triangle-exclamation mr-0.5"></i>gap</span>` : ''; }
+function sapOnlyBadge(){ return `<span class="text-[10px] split-badge px-1.5 py-0.5 rounded ml-1"><i class="fa-solid fa-plus-circle mr-0.5"></i>SAP-only</span>`; }
+function field(label, val, mono=false) {
+  if (!val && val !== 0) return '';
+  return `<div class="mb-1.5">
+    <span class="text-[10px] font-bold uppercase tracking-wide text-slate-400">${label}</span>
+    <p class="text-xs text-slate-700 mt-0.5 leading-relaxed ${mono?'font-mono':''}">${val}</p>
+  </div>`;
+}
+function card(title, idBadge, body, extraClass='') {
+  return `<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4 fade-in ${extraClass}">
+    <div class="flex items-center gap-2 mb-3 pb-2 border-b border-slate-100">
+      ${idBadge}
+      <span class="text-sm font-bold text-slate-800 leading-tight">${title}</span>
+    </div>
+    ${body}
+  </div>`;
+}
+function sectionLabel(text, count) {
+  return `<div class="flex items-center gap-2 mb-2">
+    <p class="text-[10px] font-bold uppercase tracking-wider text-slate-500">${text}</p>
+    <span class="text-[10px] text-slate-400 font-mono">${count} items</span>
+  </div>`;
+}
+
+// ─── RENDERERS: USDM ────────────────────────────────────────────────────────
+function renderUSDM(section) {
+  const u = DATA.usdm;
+  let html = '';
+
+  if (section === 'objectives') {
+    u.objectives.forEach(o => {
+      let body = field('Text', o.text);
+      body += `<div class="mt-2"><span class="text-[10px] font-bold uppercase tracking-wide text-slate-400">Endpoints (${o.endpoints.length})</span>`;
+      o.endpoints.forEach(ep => {
+        body += `<div class="ml-2 mt-1.5 pl-2 border-l-2 border-sky-200">
+          <div class="flex items-center gap-1.5">${usdmTag(ep.id)}${xrefBadge(ep.id)}<span class="text-xs font-semibold text-slate-700">${ep.name}</span><span class="text-[10px] text-slate-400">${ep.level||''}</span></div>
+          <p class="text-xs text-slate-600 mt-0.5 leading-relaxed">${ep.text||''}</p>
+        </div>`;
+      });
+      body += '</div>';
+      html += card(o.name, usdmTag(o.id), body);
+    });
+  }
+  else if (section === 'endpoints') {
+    let all = [];
+    u.objectives.forEach(o => o.endpoints.forEach(ep => all.push(ep)));
+    html += sectionLabel('Protocol endpoints', all.length);
+    all.forEach(ep => {
+      let body = field('Level', ep.level) + field('Definition', ep.text);
+      body += `<div class="flex items-center gap-1 mt-1">${xrefBadge(ep.id)}</div>`;
+      html += card(ep.name, usdmTag(ep.id), body);
+    });
+  }
+  else if (section === 'estimands') {
+    html += sectionLabel('Protocol estimands', u.estimands.length);
+    u.estimands.forEach(e => {
+      let body = field('Variable of Interest', e.variableOfInterestId, true);
+      body += field('Summary Measure', e.summaryMeasure || '—');
+      if (e.intercurrentEvents.length) {
+        body += `<div class="mt-1.5"><span class="text-[10px] font-bold uppercase tracking-wide text-slate-400">ICEs (${e.intercurrentEvents.length})</span>`;
+        e.intercurrentEvents.forEach(ice => {
+          body += `<div class="ml-2 mt-1 pl-2 border-l-2 border-amber-200">
+            <p class="text-xs font-semibold text-slate-700">${ice.name}</p>
+            <p class="text-xs text-slate-500 leading-relaxed">${ice.description}</p>
+          </div>`;
+        });
+        body += '</div>';
+      }
+      body += `<div class="mt-1.5">${xrefBadge(e.id)}</div>`;
+      html += card(e.name, usdmTag(e.id), body);
+    });
+    html += `<div class="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-800 fade-in">
+      <i class="fa-solid fa-triangle-exclamation mr-1.5"></i>
+      <strong>10 additional estimands</strong> in the SAP (est_003, est_006–est_015) were reconstructed from SAP analysis text — they have no protocol UUID counterpart.
+    </div>`;
+  }
+  else if (section === 'populations') {
+    html += sectionLabel('Protocol analysis populations', u.analysisPopulations.length);
+    u.analysisPopulations.forEach(ap => {
+      let body = field('Definition', ap.text);
+      body += `<div class="mt-1">${xrefBadge(ap.id)}</div>`;
+      html += card(ap.name, usdmTag(ap.id), body);
+    });
+  }
+  else if (section === 'design') {
+    html += sectionLabel('Arms', u.arms.length);
+    u.arms.forEach(a => {
+      html += card(a.name, usdmTag(a.id), field('Type', a.type) + field('Description', a.description) + `<div class="mt-1">${xrefBadge(a.id)}</div>`);
+    });
+    html += `<div class="my-3 border-t border-slate-200"></div>`;
+    html += sectionLabel('Epochs', u.epochs.length);
+    u.epochs.forEach(e => {
+      const collapsed = (e.id === 'ec693cf1-ad51-4fc4-b418-01021d9358ad' || e.id === '096e129c-032d-4eab-92f8-2ea8bc1ba312');
+      html += card(e.name, usdmTag(e.id),
+        field('Type', e.type) + field('Description', e.description) +
+        (collapsed ? `<div class="mt-1.5 text-[10px] bg-violet-50 border border-violet-200 text-violet-700 px-2 py-1 rounded"><i class="fa-solid fa-compress-alt mr-1"></i>Collapsed into SAP epoch in SAPDM mapping</div>` : `<div class="mt-1">${xrefBadge(e.id)}</div>`)
+      );
+    });
+  }
+  else if (section === 'interventions') {
+    html += sectionLabel('Study interventions', u.studyInterventions.length);
+    u.studyInterventions.forEach(i => {
+      const noSadm = ['10ddb014-cc94-4413-821d-76322ffa3d4c','2534439f-32d8-4ba7-b54c-cee8fdf7dd8a','e49c3d2b-c03e-4abd-827f-865d9c9b8ac0'].includes(i.id);
+      html += card(i.name, usdmTag(i.id),
+        field('Type', i.type) + field('Description', i.description) +
+        (noSadm ? `<div class="mt-1.5 text-[10px] bg-slate-100 border border-slate-200 text-slate-500 px-2 py-1 rounded"><i class="fa-solid fa-minus mr-1"></i>Concomitant med — no SAPDM instance</div>`
+                : `<div class="mt-1">${xrefBadge(i.id)}</div>`)
+      );
+    });
+  }
+  else if (section === 'ices') {
+    let allIces = [];
+    u.estimands.forEach(e => e.intercurrentEvents.forEach(ice => allIces.push({...ice, estimandName: e.name})));
+    html += sectionLabel('ICEs across all protocol estimands', allIces.length);
+    allIces.forEach(ice => {
+      html += card(ice.name, `<span class="text-[10px] font-bold usdm-badge px-1.5 py-0.5 rounded font-mono">${ice.estimandName.substring(0,18)}…</span>`,
+        field('Strategy', ice.strategy) + field('Description', ice.description)
+      );
+    });
+  }
+  else if (section === 'analysis') {
+    html += `<div class="bg-sky-50 border border-sky-200 rounded-xl p-3 text-xs text-sky-800 mb-3">
+      <i class="fa-solid fa-info-circle mr-1.5"></i>
+      Analysis methods (StatisticalAnalysisApproach, CensoringRule, StatisticalHypothesis) are defined in the <strong>SAP only</strong> — the protocol USDM does not encode method-level detail. The SAP derives these from the estimand framework shown in the Estimands section.
+    </div>`;
+  }
+  else if (section === 'safety') {
+    html += `<div class="bg-sky-50 border border-sky-200 rounded-xl p-3 text-xs text-sky-800 mb-3 fade-in">
+      <i class="fa-solid fa-info-circle mr-1.5"></i>
+      Safety framework content in the protocol USDM is stored as <strong>extension attributes</strong> under the study design.
+    </div>`;
+    html += card('extensionAttr: adverseEvents', `<span class="text-[10px] font-bold usdm-badge px-1.5 py-0.5 rounded font-mono">urn:…adverseEvents</span>`,
+      field('Maps to', 'SafetyAnalysisFramework (saf_001) + AdverseEventDefinition (aed_001–aed_006)') +
+      field('Content', 'AE definitions, SAE criteria, AESI list, coding dictionary (MedDRA), causality assessment rules, grading system'));
+    html += card('extensionAttr: safetyDecisionPoints', `<span class="text-[10px] font-bold usdm-badge px-1.5 py-0.5 rounded font-mono">urn:…safetyDecisionPoints</span>`,
+      field('Maps to', 'InterimAnalysisDefinition (0 instances — no interim analysis)') +
+      field('Content', 'Stopping rules, safety decision points, dose modification levels'));
+  }
+  else if (section === 'eligibility') {
+    html += sectionLabel('Eligibility criteria', u.eligibility.length);
+    u.eligibility.forEach(e => {
+      const cls = e.category === 'Inclusion' ? 'border-l-2 border-emerald-300' : 'border-l-2 border-red-300';
+      html += `<div class="bg-white rounded-lg border border-slate-200 shadow-sm p-3 fade-in ${cls}">
+        <div class="flex items-center gap-2 mb-1">
+          <span class="text-[10px] font-bold px-1.5 py-0.5 rounded ${e.category==='Inclusion'?'bg-emerald-100 text-emerald-700 border border-emerald-200':'bg-red-100 text-red-700 border border-red-200'}">${e.category}</span>
+          ${usdmTag(e.id)}
+        </div>
+        <p class="text-xs text-slate-700 leading-relaxed">${e.text}</p>
+      </div>`;
+    });
+  }
+  else if (section === 'conventions') {
+    html += `<div class="bg-sky-50 border border-sky-200 rounded-xl p-3 text-xs text-sky-800 mb-3">
+      <i class="fa-solid fa-info-circle mr-1.5"></i>
+      DataHandlingConvention, MissingDataStrategy, ProtocolDeviationHandling, SampleSizeDetermination, AnalysisSoftware, and StatisticalHypothesis are defined exclusively in the SAP — the protocol USDM provides context (encounter dates, milestone durations) but not the rules themselves.
+    </div>`;
+    html += card('extensionAttr: studyMilestones', `<span class="text-[10px] font-bold usdm-badge px-1.5 py-0.5 rounded font-mono">urn:…studyMilestones</span>`,
+      field('Follow-up period', '24 months') + field('Total study duration', '26 months') +
+      field('Treatment description', 'Myeloablative conditioning followed by omidubicel transplantation on Day 0') +
+      field('Maps to', 'SampleSizeDetermination (ssd_001) — timeline-based sizing rationale'));
+    html += `<div class="my-3 border-t border-slate-200"></div>`;
+    html += sectionLabel('Encounters (scheduled visits)', u.encounters.length);
+    u.encounters.forEach(e => {
+      html += `<div class="bg-white rounded-lg border border-slate-200 shadow-sm px-3 py-2 flex items-center gap-3 fade-in">
+        ${usdmTag(e.id)}
+        <span class="text-xs font-semibold text-slate-700">${e.name}</span>
+        <span class="text-[10px] text-slate-400 ml-auto">${e.type}</span>
+        <span class="text-[10px] text-slate-400">→ DataHandlingConvention (dhc_001)</span>
+      </div>`;
+    });
+  }
+
+  return html || `<div class="text-center py-16 text-slate-400 text-sm">No content for this section.</div>`;
+}
+
+// ─── RENDERERS: SADM ────────────────────────────────────────────────────────
+function renderSADM(section) {
+  const s = DATA.sadm;
+  let html = '';
+
+  if (section === 'objectives') {
+    s.objectives.forEach(o => {
+      html += card(o.text, sadmTag(o.id),
+        field('Level', o.level) + field('SAP Section', o.sap_section_ref) +
+        `<div class="mt-1.5"><span class="text-[10px] font-bold uppercase tracking-wide text-slate-400">Endpoints mapped (${o.endpoints.length})</span>` +
+        o.endpoints.map(ep => `<div class="ml-2 mt-1 pl-2 border-l-2 border-emerald-200"><span class="text-xs font-semibold text-slate-700">${ep}</span></div>`).join('') +
+        '</div>'
+      );
+    });
+  }
+  else if (section === 'endpoints') {
+    html += sectionLabel('SAPDM endpoints', s.endpoints.length);
+    const sapOnly = ['ep_014','ep_015'];
+    s.endpoints.forEach(ep => {
+      const isSapOnly = sapOnly.includes(ep.id);
+      let body = field('Type', ep.endpointType) + (ep.isPrimaryEndpointFlag ? `<div class="mb-1.5"><span class="text-[10px] bg-sky-100 text-sky-700 border border-sky-200 px-1.5 py-0.5 rounded font-bold">Primary</span></div>` : '') +
+        field('Definition', ep.description) + field('SAP Section', ep.sap_section_ref);
+      if (isSapOnly) body += `<div class="mt-2">${sapOnlyBadge()} <span class="text-[10px] text-slate-500">No protocol USDM counterpart</span></div>`;
+      html += card(ep.name, sadmTag(ep.id), body, isSapOnly ? 'ring-2 ring-violet-300/40 border-violet-200' : '');
+    });
+  }
+  else if (section === 'estimands') {
+    html += sectionLabel('SAPDM estimands', s.estimands.length);
+    const reconstructed = ['est_003','est_006','est_007','est_008','est_009','est_011','est_012','est_013','est_014','est_015'];
+    s.estimands.forEach(e => {
+      const isRecon = reconstructed.includes(e.id);
+      let body = field('Population', e.analysisPopulation) + field('Variable of Interest', e.variableOfInterest, true) +
+        field('Summary Measure', e.summaryMeasure) +
+        `<div class="mt-1.5"><span class="text-[10px] font-bold uppercase tracking-wide text-slate-400">ICEs (${e.intercurrentEvents.length})</span>` +
+        e.intercurrentEvents.map(ice => `<div class="ml-2 mt-0.5"><span class="text-[10px] font-mono text-amber-700 bg-amber-50 border border-amber-200 px-1 py-0.5 rounded">${ice}</span></div>`).join('') +
+        '</div>' +
+        field('SAP Section', e.sap_section_ref);
+      if (isRecon) body += `<div class="mt-2 text-[10px] bg-amber-50 border border-amber-200 text-amber-700 px-2 py-1 rounded"><i class="fa-solid fa-wrench mr-1"></i>Reconstructed from SAP text — no protocol UUID</div>`;
+      if (e._note) body += `<div class="mt-1.5 text-[10px] bg-yellow-50 border border-yellow-200 text-yellow-800 px-2 py-1 rounded"><i class="fa-solid fa-triangle-exclamation mr-1"></i>${e._note}</div>`;
+      html += card(e.id, sadmTag(e.id), body, isRecon ? 'border-amber-200 ring-1 ring-amber-200/50' : '');
+    });
+  }
+  else if (section === 'populations') {
+    html += sectionLabel('Population Definitions', s.populationDefinitions.length);
+    s.populationDefinitions.forEach(pd => {
+      html += card(pd.name, sadmTag(pd.id), field('Definition', pd.description) + field('SAP Section', pd.sap_section_ref));
+    });
+    html += `<div class="my-3 border-t border-slate-200"></div>`;
+    html += sectionLabel('Analysis Populations', s.analysisPopulations.length);
+    s.analysisPopulations.forEach(ap => {
+      html += card(ap.name, sadmTag(ap.id),
+        field('Type', ap.populationType) + field('Inclusion', ap.inclusionCriteria) +
+        (ap.isPrimary ? `<div class="mb-1.5"><span class="text-[10px] bg-sky-100 text-sky-700 border border-sky-200 px-1.5 py-0.5 rounded font-bold">Primary</span></div>` : '') +
+        (ap.subsetOf && ap.subsetOf.length ? field('Subset of', ap.subsetOf.join(', '), true) : '') +
+        field('SAP Section', ap.sap_section_ref)
+      );
+    });
+  }
+  else if (section === 'design') {
+    html += sectionLabel('Arms', s.arms.length);
+    s.arms.forEach(a => {
+      html += card(a.name, sadmTag(a.id), field('Description', a.description) + field('SAP Section', a.sap_section_ref));
+    });
+    html += `<div class="my-3 border-t border-slate-200"></div>`;
+    html += sectionLabel('Epochs', s.epochs.length);
+    s.epochs.forEach(e => {
+      html += card(e.name, sadmTag(e.id), field('Description', e.description) + field('SAP Section', e.sap_section_ref));
+    });
+    html += `<div class="mt-3 text-[10px] bg-violet-50 border border-violet-200 text-violet-700 px-3 py-2 rounded-xl fade-in">
+      <i class="fa-solid fa-compress-alt mr-1"></i>Protocol epochs <strong>Conditioning</strong> and <strong>Post-Transplant Treatment</strong> are collapsed into SAPDM epoch_002 and epoch_003 respectively.
+    </div>`;
+  }
+  else if (section === 'interventions') {
+    html += sectionLabel('Study interventions', s.interventions.length);
+    s.interventions.forEach(i => {
+      html += card(i.name, sadmTag(i.id),
+        field('Type', i.interventionType) + field('Dose', i.dose) + field('Route', i.route) + field('Description', i.description) + field('SAP Section', i.sap_section_ref));
+    });
+    html += `<div class="mt-3 text-[10px] bg-slate-100 border border-slate-200 text-slate-600 px-3 py-2 rounded-xl fade-in">
+      <i class="fa-solid fa-info-circle mr-1"></i>Protocol interventions <strong>Conditioning Regimen</strong>, <strong>GvHD Prophylaxis</strong>, and <strong>G-CSF</strong> have no SAPDM counterpart — concomitant medications not modelled.
+    </div>`;
+  }
+  else if (section === 'ices') {
+    html += sectionLabel('Intercurrent events', s.ices.length);
+    s.ices.forEach(ice => {
+      const isNominal = ice.id === 'ice_011';
+      let body = field('Strategy', ice.strategy) + field('Description', ice.strategyDescription) + field('SAP Section', ice.sap_section_ref);
+      if (isNominal) body += `<div class="mt-2 text-[10px] bg-yellow-50 border border-yellow-200 text-yellow-800 px-2 py-1 rounded"><i class="fa-solid fa-triangle-exclamation mr-1"></i>Nominal entry — schema gap. Visit-level exclusion rule, not a true ICH E9(R1) ICE.</div>`;
+      html += card(ice.name, sadmTag(ice.id), body, isNominal ? 'border-yellow-200 ring-1 ring-yellow-200/50' : '');
+    });
+  }
+  else if (section === 'analysis') {
+    html += sectionLabel('Statistical Analysis Approaches', s.saa.length);
+    s.saa.forEach(saa => {
+      html += card(saa.id, sadmTag(saa.id),
+        field('Method', saa.methodType) + field('Description', saa.modelDescription) +
+        (saa.confidenceIntervalLevel ? field('CI Level', saa.confidenceIntervalLevel) : '') +
+        field('Applies to', Array.isArray(saa.appliesToEstimand) ? saa.appliesToEstimand.join(', ') : saa.appliesToEstimand, true) +
+        field('Population', saa.appliesToPopulation, true) + field('SAP Section', saa.sap_section_ref)
+      );
+    });
+    html += `<div class="my-3 border-t border-slate-200"></div>`;
+    html += sectionLabel('Censoring Rules', s.censoringRules.length);
+    s.censoringRules.forEach(cr => {
+      html += card(cr.id, sadmTag(cr.id),
+        field('Event Definition', cr.eventDefinition) + field('Censoring Reason', cr.censoringReason) +
+        field('Competing Risks', cr.competingRisksHandling || 'Kaplan-Meier (no competing risks)') +
+        field('Applies to Estimand', cr.appliesToEstimand, true) + field('SAP Section', cr.sap_section_ref)
+      );
+    });
+    html += `<div class="my-3 border-t border-slate-200"></div>`;
+    html += sectionLabel('Statistical Hypothesis', s.hyp.length);
+    s.hyp.forEach(h => {
+      html += card(h.id, sadmTag(h.id),
+        field('Type', h.hypothesisType) + field('Significance Level', h.significanceLevel) + field('Sidedness', h.testingSidedness) +
+        `<div class="mt-2 text-[10px] bg-yellow-50 border border-yellow-200 text-yellow-800 px-2 py-1 rounded"><i class="fa-solid fa-triangle-exclamation mr-1"></i>${h.nullHypothesisStatement.substring(0, 180)}…</div>`
+      );
+    });
+  }
+  else if (section === 'safety') {
+    html += sectionLabel('Safety Analysis Framework', s.saf.length);
+    s.saf.forEach(saf => {
+      html += card(saf.id, sadmTag(saf.id),
+        field('Dictionary', saf.dictionary) + field('Reporting Period', saf.reportingPeriod) +
+        field('AE Definitions', saf.adverseEventDefinitions.join(', '), true) + field('SAP Section', saf.sap_section_ref)
+      );
+    });
+    html += `<div class="my-3 border-t border-slate-200"></div>`;
+    html += sectionLabel('Adverse Event Definitions', s.aed.length);
+    s.aed.forEach(aed => {
+      html += card(aed.eventType, sadmTag(aed.id),
+        field('TEAE Rule', aed.treatmentEmergentRule) +
+        (aed.reportingThreshold ? field('Threshold', aed.reportingThreshold) : '') +
+        field('Causality', aed.causalityAssessment ? 'Yes' : 'No') + field('SAP Section', aed.sap_section_ref)
+      );
+    });
+    html += `<div class="my-3 border-t border-slate-200"></div>`;
+    html += sectionLabel('Clinical Significance Criteria', s.csc.length);
+    s.csc.forEach(csc => {
+      html += card(csc.parameter, sadmTag(csc.id),
+        field('Threshold', csc.thresholdValue) + field('Direction', csc.direction) +
+        field('Reference Standard', csc.referenceStandard) + field('Timepoint', csc.appliesToTimepoint) + field('SAP Section', csc.sap_section_ref) +
+        `<div class="mt-1.5 text-[10px] gap-badge px-2 py-1 rounded"><i class="fa-solid fa-triangle-exclamation mr-1"></i>Nominal threshold — SAP references protocol-defined normal ranges</div>`
+      );
+    });
+  }
+  else if (section === 'eligibility') {
+    html += `<div class="bg-sky-50 border border-sky-200 rounded-xl p-3 text-xs text-sky-800 mb-3">
+      <i class="fa-solid fa-info-circle mr-1.5"></i>
+      Eligibility criteria from the protocol USDM directly populate <strong>AnalysisPopulation.inclusionCriteria / exclusionCriteria</strong> in SAPDM (ap_001, ap_002) and inform <strong>ProtocolDeviationHandling</strong> classification.
+    </div>`;
+    html += card('ap_001 — Transplanted Patients', sadmTag('ap_001'),
+      field('Inclusion', DATA.sadm.analysisPopulations[0].inclusionCriteria) + field('Exclusion', DATA.sadm.analysisPopulations[0].exclusionCriteria || '—')
+    );
+    html += card('ap_002 — All Patients', sadmTag('ap_002'),
+      field('Inclusion', DATA.sadm.analysisPopulations[1].inclusionCriteria) + field('Exclusion', DATA.sadm.analysisPopulations[1].exclusionCriteria || '—')
+    );
+    html += card('pdh_001 — Protocol Deviation Handling', sadmTag('pdh_001'),
+      field('Impact', DATA.sadm.pdh[0].impactOnAnalysisSet) + field('Category', DATA.sadm.pdh[0].deviationCategory) + field('SAP Section', DATA.sadm.pdh[0].sap_section_ref)
+    );
+  }
+  else if (section === 'conventions') {
+    s.dhc.forEach(d => {
+      html += card('DataHandlingConvention', sadmTag(d.id),
+        field('Visit Window Rule', d.visitWindowRule) + field('Study Day Calculation', d.studyDayCalculation) +
+        field('Derived Variable Convention', d.derivedVariableConvention) + field('SAP Section', d.sap_section_ref)
+      );
+    });
+    html += `<div class="my-3 border-t border-slate-200"></div>`;
+    s.mds.forEach(m => {
+      html += card('MissingDataStrategy', sadmTag(m.id),
+        field('Strategy Type', m.strategyType) + field('Justification', m.justification) +
+        field('Applies to', m.appliesTo ? m.appliesTo.join(', ') : '') + field('SAP Section', m.sap_section_ref)
+      );
+    });
+    html += `<div class="my-3 border-t border-slate-200"></div>`;
+    s.ssd.forEach(d => {
+      html += card('SampleSizeDetermination', sadmTag(d.id),
+        field('Estimated Total Sample', d.estimatedTotalSample) + field('Power', d.power) +
+        field('Assumption Source', d.assumptionSource) + field('SAP Section', d.sap_section_ref) +
+        `<div class="mt-2 text-[10px] gap-badge px-2 py-1 rounded"><i class="fa-solid fa-triangle-exclamation mr-1"></i>Nominal power=0.0 — EAP sized by licensure timeline, not statistical power</div>`
+      );
+    });
+    html += `<div class="my-3 border-t border-slate-200"></div>`;
+    s.sw.forEach(sw => {
+      html += card('AnalysisSoftware', sadmTag(sw.id),
+        field('Software', sw.softwareName) + field('Version', sw.softwareVersion) + field('SAP Section', sw.sap_section_ref)
+      );
+    });
+  }
+
+  return html || `<div class="text-center py-16 text-slate-400 text-sm">No content for this section.</div>`;
+}
+
+// ─── LAYOUT / SECTION SWITCHING ─────────────────────────────────────────────
+function setSection(id) {
+  activeSection = id;
+  // Update tab highlights
+  document.querySelectorAll('.section-tab').forEach(t => {
+    t.classList.toggle('border-b-2', t.dataset.id === id);
+    t.classList.toggle('border-sky-500', t.dataset.id === id);
+    t.classList.toggle('text-sky-600', t.dataset.id === id);
+    t.classList.toggle('font-semibold', t.dataset.id === id);
+    t.classList.toggle('text-slate-500', t.dataset.id !== id);
+  });
+  // Update nav list
+  document.querySelectorAll('.nav-item').forEach(n => {
+    n.classList.toggle('bg-sky-50', n.dataset.id === id);
+    n.classList.toggle('text-sky-700', n.dataset.id === id);
+    n.classList.toggle('font-semibold', n.dataset.id === id);
+  });
+  renderPanes();
+}
+
+function renderPanes() {
+  const q = searchQ.toLowerCase();
+  let uHtml = renderUSDM(activeSection);
+  let sHtml = renderSADM(activeSection);
+  // Highlight search
+  if (q) {
+    const re = new RegExp(`(${q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')})`, 'gi');
+    uHtml = uHtml.replace(re, '<mark class="bg-yellow-200 rounded px-0.5">$1</mark>');
+    sHtml = sHtml.replace(re, '<mark class="bg-yellow-200 rounded px-0.5">$1</mark>');
+  }
+  document.getElementById('usdm-content').innerHTML = uHtml;
+  document.getElementById('sadm-content').innerHTML = sHtml;
+}
+
+function setLayout(l) {
+  layout = l;
+  const usdm = document.getElementById('pane-usdm');
+  const sadm = document.getElementById('pane-sadm');
+  const divider = document.querySelector('#content-area > div.w-8');
+  if (l === 'side') {
+    usdm.classList.remove('hidden'); sadm.classList.remove('hidden'); divider.classList.remove('hidden');
+    document.getElementById('btn-side').classList.add('bg-sky-600','text-white');
+    document.getElementById('btn-side').classList.remove('text-slate-300');
+    document.getElementById('btn-focus').classList.remove('bg-sky-600','text-white');
+    document.getElementById('btn-focus').classList.add('text-slate-300');
+  } else {
+    usdm.classList.add('hidden'); divider.classList.add('hidden');
+    sadm.classList.remove('hidden');
+    document.getElementById('btn-focus').classList.add('bg-sky-600','text-white');
+    document.getElementById('btn-focus').classList.remove('text-slate-300');
+    document.getElementById('btn-side').classList.remove('bg-sky-600','text-white');
+    document.getElementById('btn-side').classList.add('text-slate-300');
+  }
+}
+
+function applySearch() {
+  searchQ = document.getElementById('search').value;
+  renderPanes();
+}
+
+// ─── INIT ────────────────────────────────────────────────────────────────────
+function init() {
+  // Section tabs
+  const tabs = document.getElementById('section-tabs');
+  SECTIONS.forEach(s => {
+    tabs.innerHTML += `<button class="section-tab flex items-center gap-1.5 text-xs px-3 h-full text-slate-500 whitespace-nowrap hover:text-sky-600 transition"
+        data-id="${s.id}" onclick="setSection('${s.id}')">
+      <i class="fa-solid ${s.icon} text-[10px]"></i> ${s.label}
+    </button>`;
+  });
+
+  // Nav list (sidebar)
+  const nav = document.getElementById('nav-list');
+  SECTIONS.forEach(s => {
+    nav.innerHTML += `<button class="nav-item w-full text-left flex items-center gap-2 text-xs px-2.5 py-2 rounded-lg hover:bg-slate-100 transition"
+        data-id="${s.id}" onclick="setSection('${s.id}')">
+      <i class="fa-solid ${s.icon} text-slate-400 text-[10px] w-3"></i> ${s.label}
+    </button>`;
+  });
+
+  setSection('objectives');
+}
+
+init();
+</script>
+</body>
+</html>

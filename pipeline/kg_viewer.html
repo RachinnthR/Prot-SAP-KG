@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>USDM–SADM Knowledge Graph</title>
+  <script src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #f0f4f8; color: #2c3e50; width: 100%; height: 100%; overflow: hidden; }
+    body { display: flex; flex-direction: column; }
+
+    /* ── Header ── */
+    header {
+      background: #1a252f; color: #fff; padding: 10px 18px;
+      display: flex; align-items: center; justify-content: space-between;
+      flex-shrink: 0; z-index: 10; box-shadow: 0 2px 8px rgba(0,0,0,.35);
+    }
+    header h1 { font-size: 1rem; font-weight: 700; letter-spacing: 0.02em; }
+    header .meta { font-size: 0.72rem; color: #95a5a6; margin-top: 2px; }
+
+    /* ── Legend strip ── */
+    #legend {
+      background: #2c3e50; display: flex; flex-wrap: wrap; gap: 6px;
+      padding: 5px 18px; flex-shrink: 0;
+    }
+    .legend-item { display: flex; align-items: center; gap: 5px;
+      font-size: 0.65rem; color: #ecf0f1; cursor: pointer; user-select: none;
+      padding: 2px 5px; border-radius: 3px; transition: opacity .2s; }
+    .legend-item.hidden-group { opacity: 0.3; }
+    .legend-dot { width: 11px; height: 11px; border-radius: 2px; flex-shrink: 0; }
+
+    /* ── Main layout ── */
+    #main { display: flex; flex: 1; overflow: hidden; }
+
+    /* ── Controls sidebar ── */
+    #controls {
+      width: 230px; min-width: 230px; background: #fff; border-right: 1px solid #dde3ea;
+      padding: 12px 10px; overflow-y: auto; flex-shrink: 0; font-size: 0.78rem;
+    }
+    #controls h3 { font-size: 0.72rem; font-weight: 700; color: #7f8c8d;
+      text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 6px; margin-top: 12px; }
+    #controls h3:first-child { margin-top: 0; }
+    .filter-row { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+    .filter-row label { flex: 1; cursor: pointer; font-size: 0.75rem; }
+    .filter-row input[type=checkbox] { cursor: pointer; }
+    button.action-btn {
+      width: 100%; padding: 6px 0; margin-top: 5px; border: none; border-radius: 4px;
+      cursor: pointer; font-size: 0.75rem; font-weight: 600;
+    }
+    .btn-primary { background: #2980b9; color: #fff; }
+    .btn-secondary { background: #ecf0f1; color: #2c3e50; }
+    .btn-primary:hover { background: #2471a3; }
+    .btn-secondary:hover { background: #dce6f0; }
+    #stats { font-size: 0.70rem; color: #7f8c8d; line-height: 1.7; }
+
+    /* ── Edge legend ── */
+    #edge-legend { margin-top: 4px; }
+    .edge-legend-item { display: flex; align-items: center; gap: 6px;
+      font-size: 0.68rem; color: #555; margin-bottom: 3px; }
+    .edge-swatch { width: 24px; height: 3px; border-radius: 2px; flex-shrink: 0; }
+    .edge-swatch.dashed { background: repeating-linear-gradient(90deg,
+      currentColor 0, currentColor 4px, transparent 4px, transparent 7px); }
+
+    /* ── Graph canvas ── */
+    #graph-wrap { flex: 1; position: relative; overflow: hidden; }
+    #kg-canvas { width: 100%; height: 100%; }
+
+    /* ── Side panel ── */
+    #panel {
+      width: 310px; min-width: 280px; max-width: 370px; background: #fff;
+      border-left: 1px solid #dde3ea; padding: 0; overflow-y: auto; flex-shrink: 0;
+      display: flex; flex-direction: column;
+    }
+    #panel-header {
+      background: #2c3e50; color: #fff; padding: 10px 14px;
+      font-size: 0.82rem; font-weight: 700; flex-shrink: 0;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    #panel-close { cursor: pointer; font-size: 1.1rem; color: #bdc3c7; line-height: 1; }
+    #panel-close:hover { color: #fff; }
+    #panel-body { padding: 12px 14px; flex: 1; font-size: 0.78rem; }
+    #panel-body h4 { font-size: 0.70rem; font-weight: 700; color: #7f8c8d;
+      text-transform: uppercase; margin: 10px 0 4px; letter-spacing: 0.05em; }
+    #panel-body h4:first-child { margin-top: 0; }
+    .prop-row { margin-bottom: 3px; word-break: break-word; }
+    .prop-key { font-weight: 600; color: #2c3e50; }
+    .prop-val { color: #555; }
+    .badge {
+      display: inline-block; padding: 1px 7px; border-radius: 10px;
+      font-size: 0.65rem; font-weight: 600; margin: 2px 2px 2px 0;
+    }
+    .badge-usdm   { background: #d5e8f7; color: #1a6694; }
+    .badge-sadm   { background: #d5f5e3; color: #1e8449; }
+    .badge-bridge { background: #fdebd0; color: #a04000; }
+    .badge-group  { background: #e8d5f7; color: #6c3483; }
+    .badge-bt     { background: #fdfce8; color: #7d6608; border: 1px solid #f0e68c; }
+    .conn-list { list-style: none; padding: 0; }
+    .conn-list li { padding: 3px 0; border-bottom: 1px solid #f2f3f4;
+      font-size: 0.73rem; display: flex; gap: 5px; align-items: flex-start; }
+    .conn-edge-label { color: #7f8c8d; font-style: italic; flex-shrink: 0; }
+    .conn-bt { font-size: 0.60rem; color: #b7950b; background: #fdfce8;
+      border: 1px solid #f0e68c; border-radius: 3px; padding: 0 3px; flex-shrink: 0; }
+
+    /* ── Tooltip ── */
+    #tooltip {
+      position: fixed; background: rgba(28,40,51,.94); color: #ecf0f1;
+      padding: 8px 12px; border-radius: 6px; font-size: 0.72rem;
+      line-height: 1.6; max-width: 320px; pointer-events: none;
+      display: none; z-index: 100; box-shadow: 0 4px 12px rgba(0,0,0,.4);
+    }
+    #tooltip.visible { display: block; }
+
+    /* ── Loading ── */
+    #loading {
+      position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(240,244,248,.9); display: flex; align-items: center;
+      justify-content: center; z-index: 50; flex-direction: column; gap: 12px;
+    }
+    #loading .spinner {
+      width: 36px; height: 36px; border: 4px solid #dde3ea;
+      border-top-color: #2980b9; border-radius: 50%; animation: spin .8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    #loading p { font-size: 0.85rem; color: #7f8c8d; }
+  </style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>USDM–SADM Knowledge Graph</h1>
+    <div class="meta" id="header-meta">Loading…</div>
+  </div>
+  <div id="header-study" style="font-size:0.75rem;color:#bdc3c7"></div>
+</header>
+
+<div id="legend"></div>
+
+<div id="main">
+  <!-- Controls -->
+  <div id="controls">
+    <h3>Domain</h3>
+    <div class="filter-row"><input type="checkbox" id="d-usdm" checked><label for="d-usdm">USDM (Protocol)</label></div>
+    <div class="filter-row"><input type="checkbox" id="d-sadm" checked><label for="d-sadm">SADM (SAP)</label></div>
+    <div class="filter-row"><input type="checkbox" id="d-bridge" checked><label for="d-bridge">Bridge edges</label></div>
+
+    <h3>Node groups</h3>
+    <div id="group-filters"></div>
+
+    <button class="action-btn btn-primary" onclick="applyFilters()">Apply filters</button>
+    <button class="action-btn btn-secondary" onclick="resetFilters()">Reset all</button>
+    <button class="action-btn btn-secondary" onclick="network.fit()">Fit view</button>
+    <button class="action-btn btn-secondary" onclick="togglePhysics()">Toggle physics</button>
+
+    <h3>Edge types</h3>
+    <div id="edge-legend"></div>
+
+    <h3>Stats</h3>
+    <div id="stats">–</div>
+  </div>
+
+  <!-- Graph canvas -->
+  <div id="graph-wrap">
+    <div id="loading"><div class="spinner"></div><p>Building graph…</p></div>
+    <div id="kg-canvas"></div>
+  </div>
+
+  <!-- Detail panel -->
+  <div id="panel">
+    <div id="panel-header">
+      <span id="panel-title">Select a node</span>
+      <span id="panel-close" onclick="closePanel()">✕</span>
+    </div>
+    <div id="panel-body">
+      <p style="color:#95a5a6;font-size:0.78rem">Click any node to see its details here.</p>
+    </div>
+  </div>
+</div>
+
+<div id="tooltip"></div>
+
+<script>
+// ── Inline KG data will be injected below ──
+// KG_DATA_PLACEHOLDER
+</script>
+
+<script>
+/* ════════════════════════════════════════════════════════
+   Edge colour scheme — semantically grouped
+════════════════════════════════════════════════════════ */
+const EDGE_STYLES = {
+  // Core prediction path — warm orange, thick
+  maps_to:            { color: "#e67e22", width: 2.5, label: "maps_to (deduplication)" },
+  drives:             { color: "#e74c3c", width: 2.0, label: "drives" },
+  // USDM structural — blue family
+  scopes:             { color: "#2980b9", width: 1.2, label: "scopes / treatedWith / defines" },
+  treatedWith:        { color: "#2980b9", width: 1.2 },
+  measuredBy:         { color: "#5dade2", width: 1.2, label: "measuredBy / variableOfInterest" },
+  variableOfInterest: { color: "#5dade2", width: 1.2 },
+  appliesTo:          { color: "#2471a3", width: 1.0, label: "appliesTo" },
+  handles:            { color: "#1a5276", width: 1.0, label: "handles (ICE)" },
+  defines:            { color: "#2980b9", width: 1.0 },
+  measures:           { color: "#85c1e9", width: 1.0, label: "measures (inferred, dashed)" },
+  // SADM structural — green family
+  estimates:          { color: "#27ae60", width: 1.2, label: "estimates / directlyAnalyzes" },
+  directlyAnalyzes:   { color: "#1e8449", width: 1.2 },
+  governs:            { color: "#1abc9c", width: 1.0, label: "governs / appliesToEstimand" },
+  appliesToEstimand:  { color: "#1abc9c", width: 1.0 },
+  usesPopulation:     { color: "#2ecc71", width: 1.0, label: "usesPopulation / formalizes" },
+  formalizes:         { color: "#2ecc71", width: 1.0 },
+  owns:               { color: "#27ae60", width: 1.0, label: "owns / includes / implements" },
+  includes:           { color: "#27ae60", width: 1.0 },
+  implements:         { color: "#27ae60", width: 1.0 },
+  affects:            { color: "#58d68d", width: 1.0, label: "affects / restrictsTo" },
+  thresholdsFor:      { color: "#45b39d", width: 1.0, label: "thresholdsFor" },
+  mirrors:            { color: "#148f77", width: 1.0, label: "mirrors" },
+  // Bridge wiring — amber family
+  requires:           { color: "#d4ac0d", width: 1.5, label: "requires (CR bridge)" },
+  requiresHandling:   { color: "#b7950b", width: 1.0, label: "requiresHandling / Check / Robustness" },
+  requiresCheck:      { color: "#b7950b", width: 1.0 },
+  requiresRobustnessTest: { color: "#b7950b", width: 1.0 },
+  spawns:             { color: "#f39c12", width: 1.0, label: "spawns / populatesCriteria" },
+  populatesCriteria:  { color: "#f39c12", width: 1.0 },
+  generates:          { color: "#e59866", width: 1.0, label: "generates / anchors" },
+  anchors:            { color: "#e59866", width: 1.0 },
+  contextualizes:     { color: "#f0b27a", width: 1.0, label: "contextualizes / scopes (bridge)" },
+  definesWindowsFor:  { color: "#f5cba7", width: 1.0, label: "definesWindowsFor" },
+  powersDetermination:{ color: "#f5cba7", width: 1.0 },
+  supplementedBy:     { color: "#f5cba7", width: 1.0, label: "supplementedBy" },
+  informs:            { color: "#f5cba7", width: 1.0 },
+};
+
+function getEdgeStyle(label, domain, dashes) {
+  const s = EDGE_STYLES[label] || {};
+  const fallback = domain === "bridge" ? "#e67e22"
+                 : domain === "usdm"   ? "#2980b9"
+                 : "#27ae60";
+  return {
+    color: s.color || fallback,
+    width: s.width || 1.0,
+    dashes: dashes || false,
+  };
+}
+
+/* ════════════════════════════════════════════════════════
+   Edge legend builder
+════════════════════════════════════════════════════════ */
+function buildEdgeLegend() {
+  const seen = new Set();
+  const wrap = document.getElementById("edge-legend");
+  // Collect unique labeled entries
+  const entries = Object.entries(EDGE_STYLES)
+    .filter(([, s]) => s.label)
+    .map(([, s]) => s);
+
+  for (const s of entries) {
+    if (seen.has(s.label)) continue;
+    seen.add(s.label);
+    const div = document.createElement("div");
+    div.className = "edge-legend-item";
+    div.innerHTML = `<div class="edge-swatch" style="background:${s.color};height:${Math.round((s.width||1)*2)}px"></div><span>${s.label}</span>`;
+    wrap.appendChild(div);
+  }
+  // Inferred dashed
+  const dDiv = document.createElement("div");
+  dDiv.className = "edge-legend-item";
+  dDiv.innerHTML = `<div class="edge-swatch" style="border-top:2px dashed #85c1e9;background:none"></div><span>measures (dashed = inferred)</span>`;
+  wrap.appendChild(dDiv);
+}
+
+/* ════════════════════════════════════════════════════════
+   vis.js Network setup
+════════════════════════════════════════════════════════ */
+let network = null;
+let physicsEnabled = true;
+let allNodes = [], allEdges = [];
+let nodesDS, edgesDS;
+let KG = null;
+
+const LEGEND_PRIORITY = [
+  "BTA","Intervention","Objective","Endpoint","Activity","Estimand","ICE",
+  "Population","SAA","CensoringRule","MissingDataStrategy","SafetyAnalysisFramework",
+  "AdverseEventDefinition","ClinicalSignificanceCriteria","EligibilityCriterion",
+  "Encounter","PopulationDefinition","SensitivityAnalysis","AssumptionCheck",
+  "SampleSizeDetermination","DataHandlingConvention","ProtocolDeviationHandling",
+  "SupplementaryAnalysis","StudyDefinitionDocument","AnalysisSoftware",
+  "StudyArm","StudyEpoch",
+];
+
+function togglePhysics() {
+  physicsEnabled = !physicsEnabled;
+  network.setOptions({ physics: { enabled: physicsEnabled } });
+}
+
+function initGraph(kg) {
+  KG = kg;
+  allNodes = kg.nodes;
+  allEdges = kg.edges;
+
+  const m = kg.meta || {};
+  // Domain breakdown
+  const usdmN = allNodes.filter(n => n.domain === "usdm").length;
+  const sadmN = allNodes.filter(n => n.domain === "sadm").length;
+  const bridgeE = allEdges.filter(e => e.domain === "bridge").length;
+  const usdmE = allEdges.filter(e => e.domain === "usdm").length;
+  const sadmE = allEdges.filter(e => e.domain === "sadm").length;
+  document.getElementById("header-meta").textContent =
+    `${m.node_count || allNodes.length} nodes  ·  ${m.edge_count || allEdges.length} edges  ·  Study: ${m.study_id || "–"}`;
+  document.getElementById("header-study").textContent =
+    `USDM: ${usdmN}  SADM: ${sadmN} nodes`;
+
+  buildLegend(kg.palette || {});
+  buildGroupFilters();
+  buildEdgeLegend();
+  updateStats();
+
+  nodesDS = new vis.DataSet(allNodes.map(n => ({
+    id: n.id,
+    label: n.label,
+    title: n.tooltip,
+    group: n.group,
+    color: n.color,
+    font: n.font,
+    shape: n.shape || "box",
+    borderWidth: n.borderWidth || 2,
+    shadow: n.shadow || false,
+  })));
+
+  edgesDS = new vis.DataSet(allEdges.map(e => {
+    const s = getEdgeStyle(e.label, e.domain, e.dashes);
+    const isMapsTo = e.label === "maps_to";
+    return {
+      id: e.id,
+      from: e.from,
+      to: e.to,
+      label: isMapsTo ? (e.bridge_type || e.label) : e.label,
+      dashes: s.dashes,
+      color: { color: s.color, highlight: s.color, hover: s.color },
+      width: s.width,
+      arrows: { to: { enabled: true, scaleFactor: 0.45 } },
+      font: {
+        size: isMapsTo ? 10 : 9,
+        color: isMapsTo ? "#a04000" : "#666",
+        align: "middle",
+        strokeWidth: 2,
+        strokeColor: "#fff",
+      },
+      smooth: { type: "dynamic" },
+      // store for panel display
+      _domain: e.domain,
+      _bridge_type: e.bridge_type,
+    };
+  }));
+
+  const container = document.getElementById("kg-canvas");
+  const options = {
+    layout: { improvedLayout: false },
+    physics: {
+      enabled: true,
+      forceAtlas2Based: {
+        gravitationalConstant: -80,
+        centralGravity: 0.01,
+        springLength: 120,
+        springConstant: 0.06,
+        damping: 0.4,
+        avoidOverlap: 0.5,
+      },
+      solver: "forceAtlas2Based",
+      stabilization: { iterations: 500, updateInterval: 25 },
+    },
+    nodes: { widthConstraint: { maximum: 145 }, margin: { top: 6, bottom: 6, left: 8, right: 8 } },
+    edges: { selectionWidth: 3 },
+    interaction: {
+      hover: true, tooltipDelay: 300,
+      navigationButtons: false, keyboard: false,
+    },
+    groups: buildGroups(kg.palette || {}),
+  };
+
+  network = new vis.Network(container, { nodes: nodesDS, edges: edgesDS }, options);
+
+  network.on("stabilizationProgress", e => {
+    const pct = Math.round(e.iterations / e.total * 100);
+    document.querySelector("#loading p").textContent = `Stabilizing… ${pct}%`;
+  });
+
+  network.on("stabilizationIterationsDone", () => {
+    document.getElementById("loading").style.display = "none";
+    network.setOptions({ physics: { enabled: false } });
+    physicsEnabled = false;
+  });
+
+  network.on("hoverNode", params => {
+    const node = allNodes.find(n => n.id === params.node);
+    if (!node) return;
+    showTooltip(params.event, node.tooltip || node.label);
+  });
+  network.on("blurNode", () => hideTooltip());
+
+  network.on("click", params => {
+    if (params.nodes.length > 0) selectNode(params.nodes[0]);
+    else closePanel();
+  });
+}
+
+function buildGroups(palette) {
+  const g = {};
+  for (const [grp, colors] of Object.entries(palette)) {
+    g[grp] = { color: { background: colors.background, border: colors.border } };
+  }
+  return g;
+}
+
+function buildLegend(palette) {
+  const wrap = document.getElementById("legend");
+  const allGrps = [...new Set([...LEGEND_PRIORITY, ...Object.keys(palette)])];
+  for (const grp of allGrps) {
+    const colors = palette[grp];
+    if (!colors) continue;
+    // Only show groups that exist in data
+    if (!allNodes.some(n => n.group === grp)) continue;
+    const el = document.createElement("div");
+    el.className = "legend-item";
+    el.dataset.group = grp;
+    el.innerHTML = `<span class="legend-dot" style="background:${colors.background};border:2px solid ${colors.border}"></span>${grp}`;
+    el.addEventListener("click", () => toggleGroupFromLegend(grp, el));
+    wrap.appendChild(el);
+  }
+}
+
+function buildGroupFilters() {
+  const groups = [...new Set(allNodes.map(n => n.group))].sort();
+  const wrap = document.getElementById("group-filters");
+  for (const g of groups) {
+    const row = document.createElement("div");
+    row.className = "filter-row";
+    const count = allNodes.filter(n => n.group === g).length;
+    row.innerHTML = `<input type="checkbox" id="gf-${g}" checked><label for="gf-${g}">${g} <span style="color:#aaa">(${count})</span></label>`;
+    wrap.appendChild(row);
+  }
+}
+
+function toggleGroupFromLegend(grp, el) {
+  const cb = document.getElementById(`gf-${grp}`);
+  if (cb) {
+    cb.checked = !cb.checked;
+    el.classList.toggle("hidden-group", !cb.checked);
+    applyFilters();
+  }
+}
+
+function applyFilters() {
+  const showUSDM = document.getElementById("d-usdm").checked;
+  const showSADM = document.getElementById("d-sadm").checked;
+  const showBridge = document.getElementById("d-bridge").checked;
+
+  const activeGroups = new Set();
+  document.querySelectorAll("#group-filters input[type=checkbox]").forEach(cb => {
+    if (cb.checked) activeGroups.add(cb.id.replace("gf-",""));
+  });
+
+  document.querySelectorAll(".legend-item").forEach(el => {
+    el.classList.toggle("hidden-group", !activeGroups.has(el.dataset.group));
+  });
+
+  const visibleNodeIds = new Set();
+  nodesDS.forEach(n => {
+    const node = allNodes.find(x => x.id === n.id);
+    if (!node) return;
+    const domainOK = (node.domain === "usdm" && showUSDM) ||
+                     (node.domain === "sadm" && showSADM) ||
+                     (node.domain === "bridge" && (showUSDM || showSADM));
+    const show = domainOK && activeGroups.has(node.group);
+    nodesDS.update({ id: n.id, hidden: !show });
+    if (show) visibleNodeIds.add(n.id);
+  });
+
+  edgesDS.forEach(e => {
+    const edge = allEdges.find(x => x.id === e.id);
+    if (!edge) return;
+    const fromVis = visibleNodeIds.has(edge.from);
+    const toVis = visibleNodeIds.has(edge.to);
+    // Bridge domain filter also covers edges with domain=bridge (includes scopes bridge)
+    const bridgeOK = (edge.domain !== "bridge") || showBridge;
+    edgesDS.update({ id: e.id, hidden: !(fromVis && toVis && bridgeOK) });
+  });
+
+  updateStats();
+}
+
+function resetFilters() {
+  document.getElementById("d-usdm").checked = true;
+  document.getElementById("d-sadm").checked = true;
+  document.getElementById("d-bridge").checked = true;
+  document.querySelectorAll("#group-filters input[type=checkbox]").forEach(cb => cb.checked = true);
+  document.querySelectorAll(".legend-item").forEach(el => el.classList.remove("hidden-group"));
+  applyFilters();
+}
+
+function updateStats() {
+  let vn = 0, ve = 0, vn_u = 0, vn_s = 0, ve_b = 0;
+  nodesDS && nodesDS.forEach(n => {
+    if (!n.hidden) {
+      vn++;
+      const orig = allNodes.find(x => x.id === n.id);
+      if (orig && orig.domain === "usdm") vn_u++;
+      if (orig && orig.domain === "sadm") vn_s++;
+    }
+  });
+  edgesDS && edgesDS.forEach(e => {
+    if (!e.hidden) {
+      ve++;
+      const orig = allEdges.find(x => x.id === e.id);
+      if (orig && orig.domain === "bridge") ve_b++;
+    }
+  });
+  document.getElementById("stats").innerHTML =
+    `<b>${vn}</b> nodes (${vn_u} USDM · ${vn_s} SADM)<br>` +
+    `<b>${ve}</b> edges (${ve_b} bridge)<br>` +
+    `Total: ${allNodes.length} / ${allEdges.length}`;
+}
+
+/* ════════════════════════════════════════════════════════
+   Node selection & side panel
+════════════════════════════════════════════════════════ */
+function selectNode(nodeId) {
+  const node = allNodes.find(n => n.id === nodeId);
+  if (!node) return;
+
+  const connectedNodes = new Set([nodeId]);
+  const connectedEdges = new Set();
+  allEdges.forEach(e => {
+    if (e.from === nodeId || e.to === nodeId) {
+      connectedNodes.add(e.from);
+      connectedNodes.add(e.to);
+      connectedEdges.add(e.id);
+    }
+  });
+
+  network.selectNodes([nodeId]);
+  network.selectEdges([...connectedEdges]);
+
+  const props = node.properties || {};
+  let html = `
+    <span class="badge badge-${node.domain}">${node.domain.toUpperCase()}</span>
+    <span class="badge badge-group">${node.group}</span>
+    <br><br>`;
+
+  html += `<h4>Properties</h4>`;
+  for (const [k, v] of Object.entries(props)) {
+    if (k.startsWith("_") || v === null || v === undefined || v === "") continue;
+    let vs = v;
+    if (typeof v === "object" && !Array.isArray(v)) {
+      vs = v.decode || v.code || JSON.stringify(v).substring(0, 80);
+    } else if (Array.isArray(v)) {
+      vs = `[${v.length} items]`;
+    }
+    html += `<div class="prop-row"><span class="prop-key">${k}:</span> <span class="prop-val">${String(vs).substring(0,150)}</span></div>`;
+  }
+
+  // Outgoing edges
+  const outEdges = allEdges.filter(e => e.from === nodeId);
+  const inEdges  = allEdges.filter(e => e.to   === nodeId);
+
+  function edgeItem(e, targetId, direction) {
+    const other = allNodes.find(n => n.id === targetId);
+    const oLabel = other ? other.label.split("\n").slice(0,2).join(" ") : targetId;
+    const bt = e.bridge_type ? `<span class="conn-bt">${e.bridge_type}</span>` : "";
+    const arrow = direction === "out" ? "→" : "←";
+    return `<li><span class="conn-edge-label">${e.label}</span> ${arrow} ${oLabel} ${bt}</li>`;
+  }
+
+  if (outEdges.length > 0) {
+    // Group by label
+    const grouped = {};
+    outEdges.forEach(e => { (grouped[e.label] = grouped[e.label] || []).push(e); });
+    html += `<h4>Outgoing (${outEdges.length})</h4><ul class="conn-list">`;
+    let shown = 0;
+    for (const [label, es] of Object.entries(grouped)) {
+      for (const e of es) {
+        if (shown >= 25) break;
+        html += edgeItem(e, e.to, "out");
+        shown++;
+      }
+    }
+    if (outEdges.length > 25) html += `<li style="color:#7f8c8d">…and ${outEdges.length - 25} more</li>`;
+    html += "</ul>";
+  }
+
+  if (inEdges.length > 0) {
+    html += `<h4>Incoming (${inEdges.length})</h4><ul class="conn-list">`;
+    let shown = 0;
+    inEdges.slice(0, 25).forEach(e => {
+      html += edgeItem(e, e.from, "in");
+      shown++;
+    });
+    if (inEdges.length > 25) html += `<li style="color:#7f8c8d">…and ${inEdges.length - 25} more</li>`;
+    html += "</ul>";
+  }
+
+  // maps_to summary if this node has deduplication edges
+  const mapsToOut = outEdges.filter(e => e.label === "maps_to");
+  const mapsToIn  = inEdges.filter(e => e.label === "maps_to");
+  if (mapsToOut.length > 0 || mapsToIn.length > 0) {
+    html += `<h4>Deduplication (maps_to)</h4>`;
+    mapsToOut.forEach(e => {
+      const other = allNodes.find(n => n.id === e.to);
+      html += `<div class="prop-row">→ <b>${other ? other.group : "?"}</b> ${other ? other.label.split("\n")[1] || "" : e.to} <span class="badge badge-bt">${e.bridge_type || "?"}</span></div>`;
+    });
+    mapsToIn.forEach(e => {
+      const other = allNodes.find(n => n.id === e.from);
+      html += `<div class="prop-row">← <b>${other ? other.group : "?"}</b> ${other ? other.label.split("\n")[1] || "" : e.from} <span class="badge badge-bt">${e.bridge_type || "?"}</span></div>`;
+    });
+  }
+
+  const title = node.label.split("\n").slice(0, 2).join(" — ");
+  document.getElementById("panel-title").textContent = title;
+  document.getElementById("panel-body").innerHTML = html;
+}
+
+function closePanel() {
+  document.getElementById("panel-title").textContent = "Select a node";
+  document.getElementById("panel-body").innerHTML =
+    '<p style="color:#95a5a6;font-size:0.78rem">Click any node to see its details here.</p>';
+  if (network) network.unselectAll();
+}
+
+/* ════════════════════════════════════════════════════════
+   Tooltip
+════════════════════════════════════════════════════════ */
+function showTooltip(event, html) {
+  const t = document.getElementById("tooltip");
+  t.innerHTML = html;
+  t.classList.add("visible");
+  positionTooltip(event);
+}
+function hideTooltip() {
+  document.getElementById("tooltip").classList.remove("visible");
+}
+function positionTooltip(event) {
+  const t = document.getElementById("tooltip");
+  const x = event.clientX + 14, y = event.clientY - 10;
+  const maxX = window.innerWidth  - t.offsetWidth  - 10;
+  const maxY = window.innerHeight - t.offsetHeight - 10;
+  t.style.left = Math.min(x, maxX) + "px";
+  t.style.top  = Math.max(10, Math.min(y, maxY)) + "px";
+}
+document.addEventListener("mousemove", e => {
+  if (document.getElementById("tooltip").classList.contains("visible")) {
+    positionTooltip(e);
+  }
+});
+
+/* ════════════════════════════════════════════════════════
+   Bootstrap
+════════════════════════════════════════════════════════ */
+if (typeof KG_DATA !== "undefined") {
+  initGraph(KG_DATA);
+} else {
+  fetch("kg_data.json")
+    .then(r => r.json())
+    .then(data => initGraph(data))
+    .catch(() => {
+      document.querySelector("#loading p").textContent =
+        "Could not load kg_data.json. Open via a local server or use the bundled viewer.";
+    });
+}
+</script>
+</body>
+</html>

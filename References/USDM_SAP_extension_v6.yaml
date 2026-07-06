@@ -1,0 +1,2418 @@
+# ==============================================================================
+# USDM SAP EXTENSION — Version 6.0
+# Enhanced data dictionary for the Statistical Analysis Plan extension to USDM.
+# Follows USDM data dictionary attribute conventions throughout.
+#
+# Changes from v5.0:
+#   - StudyDesign added as an explicit USDM-extended class (PART 1). Acts as
+#     the root containment node for all SAPDM statistical objects, mirroring
+#     the USDM pattern where objectives, estimands, and populations are owned
+#     as relationship attributes of StudyDesign rather than floating at the
+#     schema top level. All SAPDM statistical classes are now reachable by
+#     traversing StudyDesign relationship attributes. Two attribute groups:
+#     USDM-inherited (objectives, estimands, analysisPopulations, arms, epochs,
+#     interventions) and SAPDM-extension (all statistical analysis classes).
+#
+#   - VersionHistoryEntry added as a new class (PART 1) owned by
+#     StudyDefinitionDocument via a versionHistory (0..*) relationship. The
+#     prior schema stored version as a scalar string, which cannot represent
+#     the multi-row version history table required by the SAP template.
+#
+#   - CensoringRule gains appliesToEstimand (1..*) and appliesToSAA (0..1)
+#     relationship attributes. Previously CensoringRule had no outgoing
+#     relationship to any other class — it described censoring logic but had
+#     no declared owner or target, leaving it structurally orphaned in the
+#     graph. appliesToEstimand is mandatory (every censoring rule must be
+#     anchored to at least one estimand). appliesToSAA is optional because
+#     some implementations derive the SAA link transitively through the
+#     estimand rather than declaring it directly.
+#
+#   - StatisticalHypothesis cardinality relaxed from 1..* to 0.*. The prior
+#     1..* constraint forced EAP, Phase 1, single-arm descriptive, and
+#     observational studies to create nominal placeholder entries
+#     (significanceLevel=0.0, testingSidedness=Not Applicable). Across a
+#     100-study corpus the majority of studies will be non-confirmatory;
+#     mandatory hypothesis instances corrupt schema integrity for all of them.
+#     Zero instances is now the correct and semantically meaningful
+#     representation for non-confirmatory studies. Also adds appliesToEstimand
+#     (1..*) so the hypothesis is directly traversable from the estimand chain.
+#
+#   - SupplementaryAnalysis added as a new class (PART 2). Covers SAP template
+#     sections 4.1.4 (Supplementary Analyses under primary objective) and
+#     5.1.2 (Supportive Secondary analyses). Distinct from SensitivityAnalysis
+#     (which challenges robustness under different assumptions) and from
+#     SubgroupAnalysis (which restricts the population). A supplementary
+#     analysis provides an additional analytical perspective on the same
+#     estimand: a per-protocol view alongside ITT, an additional summary
+#     timepoint, an alternative presentation, or a supportive descriptive
+#     tabulation.
+#
+#   - SampleSizeDetermination.power cardinality relaxed from 1 to 0..1. For
+#     EAP and descriptive studies there is no power calculation; the prior
+#     mandatory cardinality forced nominal power=0.0 entries. Absent power
+#     is now the correct representation for non-powered studies.
+# ==============================================================================
+
+# ==============================================================================
+# PART 1: USDM FOUNDATIONAL CLASSES (Extended for SAP context)
+# These classes natively exist in USDM but are extended with SAP-specific
+# attributes or referenced as anchor points for the SAP extension.
+# ==============================================================================
+
+StudyDefinitionDocument:
+  details:
+    Data Type: null
+    NCI C- Code: C70817
+    Cardinality: 1
+    Preferred Term: Study Definition Document
+    Definition: Any physical or electronic document that is related to defining a study
+      or part of a study. Extended here to classify SAP document types.
+    Codelist Ref: CNEW - Study Definition Document Type
+    Inherited From: null
+  attributes:
+  - Attribute Name: id
+    Data Type: string
+    NCI C- Code: null
+    Cardinality: 1
+    Preferred Term: null
+    Definition: null
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: name
+    Data Type: string
+    NCI C- Code: C42614
+    Cardinality: 1
+    Preferred Term: Document Name
+    Definition: The literal identifier of the study definition document.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: label
+    Data Type: string
+    NCI C- Code: C207458
+    Cardinality: 0..1
+    Preferred Term: Document Label
+    Definition: A short descriptive designation for the document.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: type
+    Data Type: Code
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Study Definition Document Type
+    Definition: Categorizes the SAP document as a Standalone SAP, Master SAP (mSAP),
+      or Intervention-Specific Appendix SAP (ISA-SAP).
+    Codelist Ref: CNEW - Study Definition Document Type
+    Inherited From: null
+  - Attribute Name: version
+    Data Type: string
+    NCI C- Code: C25519
+    Cardinality: 1
+    Preferred Term: Document Version
+    Definition: The current version identifier of this document (e.g., v1.0, v2.3).
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: status
+    Data Type: Code
+    NCI C- Code: C25218
+    Cardinality: 1
+    Preferred Term: Document Status
+    Definition: The current status of the document (e.g., Draft, Final, Amended).
+    Codelist Ref: CNEW - Document Status
+    Inherited From: null
+  - Attribute Name: sapVersionDate
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: SAP Version Date
+    Definition: The date on which this version of the SAP was issued or approved.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: versionHistory
+    Data Type: VersionHistoryEntry
+    NCI C- Code: CNEW
+    Cardinality: 0..*
+    Preferred Term: Version History
+    Definition: A USDM relationship to VersionHistoryEntry instances recording the
+      ordered change log for this document. Each entry captures one version increment.
+      Replaces the prior scalar version string for multi-row history representation.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: notes
+    Data Type: NarrativeContent
+    NCI C- Code: CNEW
+    Cardinality: 0..*
+    Preferred Term: Document Notes
+    Definition: A USDM relationship between StudyDefinitionDocument and NarrativeContent
+      capturing any unstructured annotations relevant to the document.
+    Codelist Ref: null
+    Inherited From: null
+
+VersionHistoryEntry:
+  details:
+    Data Type: null
+    NCI C- Code: CNEW
+    Cardinality: 0..*
+    Preferred Term: Version History Entry
+    Definition: One row in the SAP version history table, recording a single version
+      increment including the version identifier, date, description of changes, and
+      the rationale for those changes. Owned by StudyDefinitionDocument via the
+      versionHistory relationship attribute.
+    Codelist Ref: null
+    Inherited From: null
+  attributes:
+  - Attribute Name: id
+    Data Type: string
+    NCI C- Code: null
+    Cardinality: 1
+    Preferred Term: null
+    Definition: null
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: sapVersion
+    Data Type: string
+    NCI C- Code: C25519
+    Cardinality: 1
+    Preferred Term: SAP Version
+    Definition: The version identifier for this entry (e.g., 1.0, 2.0, 2.1).
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: versionDate
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Version Date
+    Definition: The date this version was issued (ISO 8601 format recommended).
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: changeDescription
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Change Description
+    Definition: A narrative description of what changed in this version relative to
+      the prior version (e.g., "Added sensitivity analysis for primary endpoint;
+      updated ICE strategy for secondary estimand").
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: changeRationale
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Change Rationale
+    Definition: The reason for the change (e.g., protocol amendment, regulatory
+      feedback, data monitoring committee recommendation).
+    Codelist Ref: null
+    Inherited From: null
+
+StudyDesign:
+  details:
+    Data Type: null
+    NCI C- Code: C15273
+    Cardinality: 1..*
+    Preferred Term: Study Design
+    Definition: The overall strategy for the design and conduct of a clinical study.
+      Extended here as the root containment node for all SAPDM statistical classes,
+      mirroring the USDM pattern in which objectives, estimands, arms, epochs, and
+      populations are declared as owned relationship attributes of StudyDesign rather
+      than floating independently at the schema top level. All SAPDM statistical
+      objects are reachable by traversing the relationship attributes of this class.
+      Attributes are grouped as USDM-inherited containment relationships (marked
+      Inherited From USDM StudyDesign) and SAPDM extension relationships (Inherited
+      From null).
+    Codelist Ref: null
+    Inherited From: USDM StudyDesign
+  attributes:
+  - Attribute Name: id
+    Data Type: string
+    NCI C- Code: null
+    Cardinality: 1
+    Preferred Term: null
+    Definition: null
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: name
+    Data Type: string
+    NCI C- Code: C42614
+    Cardinality: 1
+    Preferred Term: Study Design Name
+    Definition: The literal identifier of the study design.
+    Codelist Ref: null
+    Inherited From: null
+  # ── USDM-inherited containment relationships ────────────────────────────────
+  - Attribute Name: objectives
+    Data Type: Objective
+    NCI C- Code: null
+    Cardinality: 1..*
+    Preferred Term: null
+    Definition: A USDM relationship identifying the Objective instances owned by
+      this StudyDesign. Each Objective in turn owns its Endpoint instances.
+    Codelist Ref: null
+    Inherited From: USDM StudyDesign
+  - Attribute Name: estimands
+    Data Type: Estimand
+    NCI C- Code: null
+    Cardinality: 1..*
+    Preferred Term: null
+    Definition: A USDM relationship identifying the Estimand instances owned by
+      this StudyDesign. Each Estimand owns its IntercurrentEvent instances.
+    Codelist Ref: null
+    Inherited From: USDM StudyDesign
+  - Attribute Name: analysisPopulations
+    Data Type: AnalysisPopulation
+    NCI C- Code: null
+    Cardinality: 1..*
+    Preferred Term: null
+    Definition: A USDM relationship identifying the AnalysisPopulation instances
+      owned by this StudyDesign.
+    Codelist Ref: null
+    Inherited From: USDM StudyDesign
+  - Attribute Name: populationDefinitions
+    Data Type: PopulationDefinition
+    NCI C- Code: null
+    Cardinality: 0..*
+    Preferred Term: null
+    Definition: A USDM relationship identifying the PopulationDefinition instances
+      owned by this StudyDesign. PopulationDefinitions provide the logical basis
+      from which AnalysisPopulations are derived.
+    Codelist Ref: null
+    Inherited From: USDM StudyDesign
+  - Attribute Name: arms
+    Data Type: StudyArm
+    NCI C- Code: null
+    Cardinality: 0..*
+    Preferred Term: null
+    Definition: A USDM relationship identifying the StudyArm instances owned by
+      this StudyDesign. Cardinality is 0 for single-arm studies.
+    Codelist Ref: null
+    Inherited From: USDM StudyDesign
+  - Attribute Name: epochs
+    Data Type: StudyEpoch
+    NCI C- Code: null
+    Cardinality: 0..*
+    Preferred Term: null
+    Definition: A USDM relationship identifying the StudyEpoch instances owned by
+      this StudyDesign.
+    Codelist Ref: null
+    Inherited From: USDM StudyDesign
+  - Attribute Name: interventions
+    Data Type: StudyIntervention
+    NCI C- Code: null
+    Cardinality: 1..*
+    Preferred Term: null
+    Definition: A USDM relationship identifying the StudyIntervention instances
+      owned by this StudyDesign.
+    Codelist Ref: null
+    Inherited From: USDM StudyDesign
+  # ── SAPDM extension: document and statistical analysis containment ──────────
+  - Attribute Name: sapDocument
+    Data Type: StudyDefinitionDocument
+    NCI C- Code: null
+    Cardinality: 1
+    Preferred Term: null
+    Definition: A USDM relationship linking this StudyDesign to the
+      StudyDefinitionDocument (SAP) that documents its statistical plan.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: statisticalAnalysisApproaches
+    Data Type: StatisticalAnalysisApproach
+    NCI C- Code: null
+    Cardinality: 1..*
+    Preferred Term: null
+    Definition: A USDM relationship identifying the StatisticalAnalysisApproach
+      instances owned by this StudyDesign. One SAA per estimand minimum; multiple
+      SAAs arise when estimands share a method but differ in population or sensitivity
+      treatment.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: censoringRules
+    Data Type: CensoringRule
+    NCI C- Code: null
+    Cardinality: 0..*
+    Preferred Term: null
+    Definition: A USDM relationship identifying the CensoringRule instances owned by
+      this StudyDesign. Present only when at least one time-to-event endpoint exists.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: sensitivityAnalyses
+    Data Type: SensitivityAnalysis
+    NCI C- Code: null
+    Cardinality: 0..*
+    Preferred Term: null
+    Definition: A USDM relationship identifying the SensitivityAnalysis instances
+      owned by this StudyDesign.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: supplementaryAnalyses
+    Data Type: SupplementaryAnalysis
+    NCI C- Code: null
+    Cardinality: 0..*
+    Preferred Term: null
+    Definition: A USDM relationship identifying the SupplementaryAnalysis instances
+      owned by this StudyDesign.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: statisticalHypotheses
+    Data Type: StatisticalHypothesis
+    NCI C- Code: null
+    Cardinality: 0..*
+    Preferred Term: null
+    Definition: A USDM relationship identifying the StatisticalHypothesis instances
+      owned by this StudyDesign. Zero instances for non-confirmatory studies;
+      one or more for confirmatory studies.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: multiplicityAdjustments
+    Data Type: MultiplicityAdjustment
+    NCI C- Code: null
+    Cardinality: 0..*
+    Preferred Term: null
+    Definition: A USDM relationship identifying the MultiplicityAdjustment instances
+      owned by this StudyDesign. Zero instances for non-confirmatory studies or
+      studies with a single primary hypothesis family.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: missingDataStrategies
+    Data Type: MissingDataStrategy
+    NCI C- Code: null
+    Cardinality: 1..*
+    Preferred Term: null
+    Definition: A USDM relationship identifying the MissingDataStrategy instances
+      owned by this StudyDesign. At least one strategy must be declared; multiple
+      instances when different endpoints require different handling.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: dataHandlingConvention
+    Data Type: DataHandlingConvention
+    NCI C- Code: null
+    Cardinality: 1
+    Preferred Term: null
+    Definition: A USDM relationship to the single DataHandlingConvention instance
+      owned by this StudyDesign, encoding global data rules applied across analyses.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: protocolDeviationHandling
+    Data Type: ProtocolDeviationHandling
+    NCI C- Code: null
+    Cardinality: 0..1
+    Preferred Term: null
+    Definition: A USDM relationship to the optional ProtocolDeviationHandling instance
+      owned by this StudyDesign.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: stratificationFactors
+    Data Type: StratificationFactor
+    NCI C- Code: null
+    Cardinality: 0..*
+    Preferred Term: null
+    Definition: A USDM relationship identifying the StratificationFactor instances
+      owned by this StudyDesign. Zero instances for non-randomised studies.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: subgroupAnalyses
+    Data Type: SubgroupAnalysis
+    NCI C- Code: null
+    Cardinality: 0..*
+    Preferred Term: null
+    Definition: A USDM relationship identifying the SubgroupAnalysis instances
+      owned by this StudyDesign.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: assumptionChecks
+    Data Type: AssumptionCheck
+    NCI C- Code: null
+    Cardinality: 0..*
+    Preferred Term: null
+    Definition: A USDM relationship identifying the AssumptionCheck instances
+      owned by this StudyDesign.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: safetyAnalysisFramework
+    Data Type: SafetyAnalysisFramework
+    NCI C- Code: null
+    Cardinality: 0..1
+    Preferred Term: null
+    Definition: A USDM relationship to the optional SafetyAnalysisFramework instance
+      owned by this StudyDesign. SafetyAnalysisFramework in turn owns all
+      AdverseEventDefinition instances via its adverseEventDefinitions relationship.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: exposureCalculationRule
+    Data Type: ExposureCalculationRule
+    NCI C- Code: null
+    Cardinality: 0..1
+    Preferred Term: null
+    Definition: A USDM relationship to the optional ExposureCalculationRule instance
+      owned by this StudyDesign. Present only when exposure duration or cumulative
+      dose is a formal analysis variable.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: clinicalSignificanceCriteria
+    Data Type: ClinicalSignificanceCriteria
+    NCI C- Code: null
+    Cardinality: 0..*
+    Preferred Term: null
+    Definition: A USDM relationship identifying the ClinicalSignificanceCriteria
+      instances owned by this StudyDesign, one per safety parameter evaluated for
+      clinical significance.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: interimAnalyses
+    Data Type: InterimAnalysisDefinition
+    NCI C- Code: null
+    Cardinality: 0..*
+    Preferred Term: null
+    Definition: A USDM relationship identifying the InterimAnalysisDefinition instances
+      owned by this StudyDesign. Zero instances for studies with no pre-specified
+      interim looks.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: sampleSizeDetermination
+    Data Type: SampleSizeDetermination
+    NCI C- Code: null
+    Cardinality: 1
+    Preferred Term: null
+    Definition: A USDM relationship to the single SampleSizeDetermination instance
+      owned by this StudyDesign.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: analysisSoftware
+    Data Type: AnalysisSoftware
+    NCI C- Code: null
+    Cardinality: 1..*
+    Preferred Term: null
+    Definition: A USDM relationship identifying the AnalysisSoftware instances owned
+      by this StudyDesign. At least one software declaration is required.
+    Codelist Ref: null
+    Inherited From: null
+
+Objective:
+  details:
+    Data Type: null
+    NCI C- Code: C98800
+    Cardinality: 1..*
+    Preferred Term: Study Objective
+    Definition: The reason for performing a study in terms of the scientific questions
+      to be answered by the trial.
+    Codelist Ref: null
+    Inherited From: null
+  attributes:
+  - Attribute Name: id
+    Data Type: string
+    NCI C- Code: null
+    Cardinality: 1
+    Preferred Term: null
+    Definition: null
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: text
+    Data Type: string
+    NCI C- Code: C25365
+    Cardinality: 1
+    Preferred Term: Objective Text
+    Definition: The narrative statement of the study objective as written in the SAP.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: level
+    Data Type: Code
+    NCI C- Code: C82535
+    Cardinality: 1
+    Preferred Term: Objective Level
+    Definition: Determines the category of importance of this objective (e.g., Primary,
+      Secondary, Exploratory).
+    Codelist Ref: CNEW - Objective Level
+    Inherited From: null
+  - Attribute Name: endpoints
+    Data Type: Endpoint
+    NCI C- Code: null
+    Cardinality: 0..*
+    Preferred Term: null
+    Definition: A USDM relationship between Objective and Endpoint identifying the set
+      of endpoints associated with this study objective.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: notes
+    Data Type: NarrativeContent
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Objective Notes
+    Definition: A USDM relationship capturing any unstructured notes relevant to this
+      objective.
+    Codelist Ref: null
+    Inherited From: null
+
+Endpoint:
+  details:
+    Data Type: null
+    NCI C- Code: C94496
+    Cardinality: 1..*
+    Preferred Term: Study Endpoint
+    Definition: A defined variable intended to reflect an outcome of interest that is
+      statistically analyzed to address a study objective.
+    Codelist Ref: null
+    Inherited From: null
+  attributes:
+  - Attribute Name: id
+    Data Type: string
+    NCI C- Code: null
+    Cardinality: 1
+    Preferred Term: null
+    Definition: null
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: name
+    Data Type: string
+    NCI C- Code: C42614
+    Cardinality: 1
+    Preferred Term: Endpoint Name
+    Definition: The literal identifier of the endpoint.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: description
+    Data Type: string
+    NCI C- Code: C70960
+    Cardinality: 1
+    Preferred Term: Endpoint Description
+    Definition: A narrative description of the endpoint including the variable, measurement
+      method, and assessment timepoint.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: endpointType
+    Data Type: Code
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Endpoint Type
+    Definition: Classifies the endpoint as Primary, Secondary, or Exploratory, consistent
+      with its associated Objective level.
+    Codelist Ref: CNEW - Endpoint Type
+    Inherited From: null
+  - Attribute Name: isPrimaryEndpointFlag
+    Data Type: boolean
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Primary Endpoint Flag
+    Definition: Indicates whether this endpoint is the primary endpoint of the study.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: notes
+    Data Type: NarrativeContent
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Endpoint Notes
+    Definition: A USDM relationship capturing any unstructured notes relevant to this
+      endpoint.
+    Codelist Ref: null
+    Inherited From: null
+
+Estimand:
+  details:
+    Data Type: null
+    NCI C- Code: C188813
+    Cardinality: 1..*
+    Preferred Term: Estimand
+    Definition: A precise description of the treatment effect reflecting the clinical
+      question posed by a given clinical trial objective. Defined per ICH E9(R1).
+    Codelist Ref: null
+    Inherited From: null
+  attributes:
+  - Attribute Name: id
+    Data Type: string
+    NCI C- Code: null
+    Cardinality: 1
+    Preferred Term: null
+    Definition: null
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: analysisPopulation
+    Data Type: AnalysisPopulation
+    NCI C- Code: null
+    Cardinality: 1
+    Preferred Term: null
+    Definition: A USDM relationship to AnalysisPopulation identifying the subject set
+      used to partially define the estimand.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: variableOfInterest
+    Data Type: Endpoint
+    NCI C- Code: null
+    Cardinality: 1
+    Preferred Term: null
+    Definition: A USDM relationship to Endpoint identifying the variable of interest
+      used to partially define the estimand.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: intercurrentEvents
+    Data Type: IntercurrentEvent
+    NCI C- Code: null
+    Cardinality: 1..*
+    Preferred Term: null
+    Definition: A USDM relationship to IntercurrentEvent identifying the set of intercurrent
+      events and their strategies associated with this estimand.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: summaryMeasure
+    Data Type: Code
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Summary Measure
+    Definition: The population-level summary measure used to quantify the treatment
+      effect (e.g., Cumulative Incidence, Kaplan-Meier Estimate, Proportion, Hazard
+      Ratio, Difference in Means).
+    Codelist Ref: CNEW - Summary Measure Type
+    Inherited From: null
+  - Attribute Name: populationLevelSummary
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Population Level Summary
+    Definition: A narrative description of how the summary measure is defined at the
+      population level for this estimand.
+    Codelist Ref: null
+    Inherited From: null
+
+IntercurrentEvent:
+  details:
+    Data Type: null
+    NCI C- Code: C188815
+    Cardinality: 1..*
+    Preferred Term: Intercurrent Event
+    Definition: An event occurring after treatment initiation that affects either the
+      interpretation or the existence of measurements associated with the clinical
+      question of interest. Defined per ICH E9(R1).
+    Codelist Ref: null
+    Inherited From: null
+  attributes:
+  - Attribute Name: id
+    Data Type: string
+    NCI C- Code: null
+    Cardinality: 1
+    Preferred Term: null
+    Definition: null
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: name
+    Data Type: string
+    NCI C- Code: C42614
+    Cardinality: 1
+    Preferred Term: Intercurrent Event Name
+    Definition: The literal identifier of the intercurrent event (e.g., Treatment
+      Discontinuation, Use of Rescue Medication).
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: description
+    Data Type: string
+    NCI C- Code: C70960
+    Cardinality: 1
+    Preferred Term: Intercurrent Event Description
+    Definition: A narrative description of the intercurrent event and the conditions
+      under which it occurs.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: strategy
+    Data Type: Code
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Intercurrent Event Strategy
+    Definition: The ICH E9(R1) strategy type used to handle this intercurrent event
+      (Treatment Policy, Composite, While on Treatment, Hypothetical, Principal Stratum).
+    Codelist Ref: CNEW - Intercurrent Event Strategy
+    Inherited From: null
+  - Attribute Name: strategyDescription
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Intercurrent Event Strategy Description
+    Definition: A narrative elaboration of how the chosen strategy is applied in this
+      specific context, capturing nuance beyond the code.
+    Codelist Ref: null
+    Inherited From: null
+
+PopulationDefinition:
+  details:
+    Data Type: null
+    NCI C- Code: C70858
+    Cardinality: 1..*
+    Preferred Term: Population Definition
+    Definition: A concise explanation of the meaning of a population, providing the
+      logical basis upon which analysis populations are derived.
+    Codelist Ref: null
+    Inherited From: null
+  attributes:
+  - Attribute Name: id
+    Data Type: string
+    NCI C- Code: null
+    Cardinality: 1
+    Preferred Term: null
+    Definition: null
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: name
+    Data Type: string
+    NCI C- Code: C42614
+    Cardinality: 1
+    Preferred Term: Population Definition Name
+    Definition: The literal identifier of the population definition.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: description
+    Data Type: string
+    NCI C- Code: C70960
+    Cardinality: 1
+    Preferred Term: Population Definition Description
+    Definition: A narrative representation of the population definition.
+    Codelist Ref: null
+    Inherited From: null
+
+AnalysisPopulation:
+  details:
+    Data Type: null
+    NCI C- Code: C188814
+    Cardinality: 1..*
+    Preferred Term: Analysis Population
+    Definition: A target study population on which an analysis is performed. Handles
+      both primary analysis sets (e.g., Full Analysis Set, Safety Set) and subgroups
+      defined as subsets of broader populations.
+    Codelist Ref: null
+    Inherited From: null
+  attributes:
+  - Attribute Name: id
+    Data Type: string
+    NCI C- Code: null
+    Cardinality: 1
+    Preferred Term: null
+    Definition: null
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: name
+    Data Type: string
+    NCI C- Code: C42614
+    Cardinality: 1
+    Preferred Term: Analysis Population Name
+    Definition: The literal identifier of the analysis population (e.g., Full Analysis
+      Set, Per Protocol Set, Safety Set).
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: populationType
+    Data Type: Code
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Analysis Population Type
+    Definition: Classifies the analysis population by standard category (ITT, mITT,
+      Per Protocol, Safety, PK, Other).
+    Codelist Ref: CNEW - Analysis Population Type
+    Inherited From: null
+  - Attribute Name: inclusionCriteria
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Population Inclusion Criteria
+    Definition: The criteria that must be met for a subject to be included in this
+      analysis population.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: exclusionCriteria
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Population Exclusion Criteria
+    Definition: The criteria that, if met, exclude a subject from this analysis population.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: isPrimary
+    Data Type: boolean
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Primary Population Flag
+    Definition: Indicates whether this is the primary analysis population for the study.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: subsetOf
+    Data Type: PopulationDefinition
+    NCI C- Code: null
+    Cardinality: 0..*
+    Preferred Term: null
+    Definition: A USDM relationship identifying the PopulationDefinition of which this
+      AnalysisPopulation is a subset. Used to define subgroups without a separate class.
+    Codelist Ref: null
+    Inherited From: null
+
+StudyArm:
+  details:
+    Data Type: null
+    NCI C- Code: C82577
+    Cardinality: 0..*
+    Preferred Term: Study Arm
+    Definition: A planned pathway assigned to a subject as they progress through the
+      study, representing a distinct treatment or control allocation.
+    Codelist Ref: null
+    Inherited From: null
+  attributes:
+  - Attribute Name: id
+    Data Type: string
+    NCI C- Code: null
+    Cardinality: 1
+    Preferred Term: null
+    Definition: null
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: name
+    Data Type: string
+    NCI C- Code: C42614
+    Cardinality: 1
+    Preferred Term: Study Arm Name
+    Definition: The literal identifier of the study arm (e.g., Treatment Arm A, Placebo).
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: description
+    Data Type: string
+    NCI C- Code: C70960
+    Cardinality: 0..1
+    Preferred Term: Study Arm Description
+    Definition: A narrative description of the study arm and its assigned intervention.
+    Codelist Ref: null
+    Inherited From: null
+
+StudyEpoch:
+  details:
+    Data Type: null
+    NCI C- Code: C101526
+    Cardinality: 0..*
+    Preferred Term: Study Epoch
+    Definition: A named time period in the study defined in the protocol, used to
+      organise activities and data collection windows.
+    Codelist Ref: null
+    Inherited From: null
+  attributes:
+  - Attribute Name: id
+    Data Type: string
+    NCI C- Code: null
+    Cardinality: 1
+    Preferred Term: null
+    Definition: null
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: name
+    Data Type: string
+    NCI C- Code: C42614
+    Cardinality: 1
+    Preferred Term: Study Epoch Name
+    Definition: The literal identifier of the epoch (e.g., Screening, Treatment, Follow-up).
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: description
+    Data Type: string
+    NCI C- Code: C70960
+    Cardinality: 0..1
+    Preferred Term: Study Epoch Description
+    Definition: A narrative description of the epoch and its purpose in the study.
+    Codelist Ref: null
+    Inherited From: null
+
+StudyIntervention:
+  details:
+    Data Type: null
+    NCI C- Code: C25218
+    Cardinality: 1..*
+    Preferred Term: Study Intervention
+    Definition: Any agent, device, or procedure being tested or used as a comparator
+      or reference in the study.
+    Codelist Ref: null
+    Inherited From: null
+  attributes:
+  - Attribute Name: id
+    Data Type: string
+    NCI C- Code: null
+    Cardinality: 1
+    Preferred Term: null
+    Definition: null
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: name
+    Data Type: string
+    NCI C- Code: C42614
+    Cardinality: 1
+    Preferred Term: Intervention Name
+    Definition: The literal identifier of the study intervention (e.g., drug INN,
+      device name).
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: description
+    Data Type: string
+    NCI C- Code: C70960
+    Cardinality: 0..1
+    Preferred Term: Intervention Description
+    Definition: A narrative description of the intervention.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: interventionType
+    Data Type: Code
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Intervention Type
+    Definition: Classifies the intervention category (e.g., Drug, Device, Procedure,
+      Biological, Behavioral).
+    Codelist Ref: CNEW - Intervention Type
+    Inherited From: null
+  - Attribute Name: dose
+    Data Type: string
+    NCI C- Code: C25488
+    Cardinality: 0..1
+    Preferred Term: Intervention Dose
+    Definition: The dose or quantity of the intervention administered (e.g., 10 mg BID).
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: route
+    Data Type: Code
+    NCI C- Code: C38114
+    Cardinality: 0..1
+    Preferred Term: Route of Administration
+    Definition: The route by which the intervention is administered (e.g., Oral,
+      Intravenous, Subcutaneous).
+    Codelist Ref: CNEW - Route of Administration
+    Inherited From: null
+
+Activity:
+  details:
+    Data Type: null
+    NCI C- Code: C71473
+    Cardinality: 0..*
+    Preferred Term: Study Activity
+    Definition: An action, undertaking, or event anticipated to be performed or observed
+      according to the study protocol during execution.
+    Codelist Ref: null
+    Inherited From: null
+  attributes:
+  - Attribute Name: id
+    Data Type: string
+    NCI C- Code: null
+    Cardinality: 1
+    Preferred Term: null
+    Definition: null
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: name
+    Data Type: string
+    NCI C- Code: C188842
+    Cardinality: 1
+    Preferred Term: Study Activity Name
+    Definition: The literal identifier of the study activity.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: description
+    Data Type: string
+    NCI C- Code: C70960
+    Cardinality: 0..1
+    Preferred Term: Study Activity Description
+    Definition: A narrative representation of the study activity.
+    Codelist Ref: null
+    Inherited From: null
+
+Procedure:
+  details:
+    Data Type: null
+    NCI C- Code: C38114
+    Cardinality: 0..*
+    Preferred Term: Procedure
+    Definition: Any activity performed by manual and/or instrumental means for the
+      purpose of diagnosis, assessment, or therapy within the study.
+    Codelist Ref: null
+    Inherited From: null
+  attributes:
+  - Attribute Name: id
+    Data Type: string
+    NCI C- Code: null
+    Cardinality: 1
+    Preferred Term: null
+    Definition: null
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: name
+    Data Type: string
+    NCI C- Code: C42614
+    Cardinality: 1
+    Preferred Term: Procedure Name
+    Definition: The literal identifier of the procedure.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: description
+    Data Type: string
+    NCI C- Code: C70960
+    Cardinality: 0..1
+    Preferred Term: Procedure Description
+    Definition: A narrative description of the procedure.
+    Codelist Ref: null
+    Inherited From: null
+
+NarrativeContent:
+  details:
+    Data Type: null
+    NCI C- Code: C207592
+    Cardinality: 0..*
+    Preferred Term: Narrative Content
+    Definition: A container for unstructured free text. Absorbs highly sponsor-specific
+      SAP sections that fall outside the structured backbone.
+    Codelist Ref: null
+    Inherited From: null
+  attributes:
+  - Attribute Name: id
+    Data Type: string
+    NCI C- Code: null
+    Cardinality: 1
+    Preferred Term: null
+    Definition: null
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: name
+    Data Type: string
+    NCI C- Code: C42614
+    Cardinality: 1
+    Preferred Term: Narrative Content Name
+    Definition: The literal identifier or title of this narrative section.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: description
+    Data Type: string
+    NCI C- Code: C70960
+    Cardinality: 1
+    Preferred Term: Narrative Content Text
+    Definition: The full unstructured text of this narrative section.
+    Codelist Ref: null
+    Inherited From: null
+
+# ==============================================================================
+# PART 2: NEW SAP STATISTICAL CORE CLASSES
+# Define the mathematical models and execution strategies for the SAP.
+# ==============================================================================
+
+StatisticalAnalysisApproach:
+  details:
+    Data Type: null
+    NCI C- Code: CNEW
+    Cardinality: 1..*
+    Preferred Term: Statistical Analysis Approach
+    Definition: Defines the main analytical model used to estimate the estimand,
+      including the method type, model specification, covariates, estimation approach,
+      and the target population and estimand.
+    Codelist Ref: null
+    Inherited From: null
+  attributes:
+  - Attribute Name: id
+    Data Type: string
+    NCI C- Code: null
+    Cardinality: 1
+    Preferred Term: null
+    Definition: null
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: methodType
+    Data Type: Code
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Statistical Method Type
+    Definition: The specific statistical technique used for the analysis (e.g., ANCOVA,
+      MMRM, Logistic Regression, Cox Proportional Hazards, Cumulative Incidence
+      Function, Kaplan-Meier, Negative Binomial).
+    Codelist Ref: CNEW - Statistical Method Type
+    Inherited From: null
+  - Attribute Name: modelDescription
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Statistical Model Description
+    Definition: A narrative describing the specific model parameters, fixed and random
+      effects, variance-covariance structure, and any model-specific details.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: covariates
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Analysis Covariates
+    Definition: Prognostic factors, baseline covariates, or stratification factors
+      included in the analysis model as adjustment variables.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: estimationMethod
+    Data Type: Code
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Estimation Method
+    Definition: The computational method used to derive parameter estimates (e.g.,
+      REML, ML, GLS, Bayesian MCMC).
+    Codelist Ref: CNEW - Estimation Method
+    Inherited From: null
+  - Attribute Name: confidenceIntervalLevel
+    Data Type: Float
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Confidence Interval Level
+    Definition: The confidence interval level used for estimation (e.g., 0.95 for 95%
+      CI). Separate from the significance level on StatisticalHypothesis.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: appliesToEstimand
+    Data Type: Estimand
+    NCI C- Code: null
+    Cardinality: 1..*
+    Preferred Term: null
+    Definition: A USDM relationship linking this analytical approach to the estimand(s)
+      it is designed to evaluate.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: appliesToPopulation
+    Data Type: AnalysisPopulation
+    NCI C- Code: null
+    Cardinality: 1
+    Preferred Term: null
+    Definition: A USDM relationship linking this analytical approach to the
+      AnalysisPopulation on which the analysis is performed.
+    Codelist Ref: null
+    Inherited From: null
+
+StratificationFactor:
+  details:
+    Data Type: null
+    NCI C- Code: CNEW
+    Cardinality: 0..*
+    Preferred Term: Stratification Factor
+    Definition: A baseline characteristic used to balance treatment allocation across
+      groups at randomisation. Analytically distinct from model covariates; its use
+      in the analysis model is explicitly flagged.
+    Codelist Ref: null
+    Inherited From: null
+  attributes:
+  - Attribute Name: id
+    Data Type: string
+    NCI C- Code: null
+    Cardinality: 1
+    Preferred Term: null
+    Definition: null
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: factorName
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Stratification Factor Name
+    Definition: The name of the stratification factor used at randomisation
+      (e.g., Disease Severity, Geographic Region, Prior Treatment).
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: factorLevels
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Stratification Factor Levels
+    Definition: The distinct strata levels for this factor (e.g., Mild / Moderate /
+      Severe).
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: usedInAnalysisModel
+    Data Type: boolean
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Used In Analysis Model Flag
+    Definition: Indicates whether this stratification factor is included as a covariate
+      in the primary analysis model.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: randomisationMethod
+    Data Type: Code
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Randomisation Method
+    Definition: The randomisation technique associated with this stratification factor
+      (e.g., Minimisation, Permuted Block, Simple Random).
+    Codelist Ref: CNEW - Randomisation Method
+    Inherited From: null
+
+SubgroupAnalysis:
+  details:
+    Data Type: null
+    NCI C- Code: CNEW
+    Cardinality: 0..*
+    Preferred Term: Subgroup Analysis
+    Definition: A pre-specified analysis of a primary or secondary endpoint within a
+      subset of the study population defined by a baseline or demographic characteristic.
+      Distinct from StratificationFactor (which governs randomisation balance),
+      AnalysisPopulation (which defines the full analysis set), and
+      SupplementaryAnalysis (which provides an alternative view on the full population).
+    Codelist Ref: null
+    Inherited From: null
+  attributes:
+  - Attribute Name: id
+    Data Type: string
+    NCI C- Code: null
+    Cardinality: 1
+    Preferred Term: null
+    Definition: null
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: subgroupName
+    Data Type: string
+    NCI C- Code: C42614
+    Cardinality: 1
+    Preferred Term: Subgroup Name
+    Definition: The literal identifier of the subgroup analysis (e.g., Pubertal Status
+      at Disease Initiation, BRAF Mutation Positive, Age >= 65 Years).
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: subgroupDefinition
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Subgroup Definition
+    Definition: The precise clinical or biological criterion used to partition subjects
+      into the subgroup.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: subgroupVariable
+    Data Type: Code
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Subgroup Variable Type
+    Definition: The class of variable used to define the subgroup (e.g., Demographic,
+      Biomarker, Disease Characteristic, Treatment History, Genetic).
+    Codelist Ref: CNEW - Subgroup Variable Type
+    Inherited From: null
+  - Attribute Name: analysisDescription
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Subgroup Analysis Description
+    Definition: A narrative description of the analysis performed within the subgroup,
+      including the statistical method and any deviations from the primary analysis
+      approach applied to the full population.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: isPreSpecified
+    Data Type: boolean
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Pre-Specified Flag
+    Definition: Indicates whether this subgroup analysis was pre-specified in the
+      protocol or SAP (true) or is exploratory and post-hoc (false).
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: appliesToEndpoints
+    Data Type: Endpoint
+    NCI C- Code: null
+    Cardinality: 1..*
+    Preferred Term: null
+    Definition: A USDM relationship identifying the Endpoint(s) for which this subgroup
+      analysis is performed.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: appliesToPopulation
+    Data Type: AnalysisPopulation
+    NCI C- Code: null
+    Cardinality: 1
+    Preferred Term: null
+    Definition: A USDM relationship identifying the parent AnalysisPopulation from
+      which the subgroup is derived (e.g., the ITT Population).
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: notes
+    Data Type: NarrativeContent
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Subgroup Analysis Notes
+    Definition: A USDM relationship capturing any unstructured notes relevant to this
+      subgroup analysis.
+    Codelist Ref: null
+    Inherited From: null
+
+AnalysisSoftware:
+  details:
+    Data Type: null
+    NCI C- Code: CNEW
+    Cardinality: 1..*
+    Preferred Term: Analysis Software
+    Definition: Declares the statistical software and version used for analyses, to
+      support reproducibility and regulatory submission requirements.
+    Codelist Ref: null
+    Inherited From: null
+  attributes:
+  - Attribute Name: id
+    Data Type: string
+    NCI C- Code: null
+    Cardinality: 1
+    Preferred Term: null
+    Definition: null
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: softwareName
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Software Name
+    Definition: The name of the statistical software (e.g., SAS, R, Stata, SPSS).
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: softwareVersion
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Software Version
+    Definition: The specific version of the software utilized (e.g., 9.4, 4.3.1).
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: packageList
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Software Package List
+    Definition: The specific procedures, macros, or packages used within the software
+      (e.g., PROC MIXED, PROC LIFETEST; lme4, survival).
+    Codelist Ref: null
+    Inherited From: null
+
+AssumptionCheck:
+  details:
+    Data Type: null
+    NCI C- Code: CNEW
+    Cardinality: 0..*
+    Preferred Term: Assumption Check
+    Definition: Specifies how a statistical assumption underlying an analysis model
+      is formally evaluated and defines the course of action if the assumption is
+      violated.
+    Codelist Ref: null
+    Inherited From: null
+  attributes:
+  - Attribute Name: id
+    Data Type: string
+    NCI C- Code: null
+    Cardinality: 1
+    Preferred Term: null
+    Definition: null
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: assumptionType
+    Data Type: Code
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Assumption Type
+    Definition: The type of statistical assumption being evaluated (e.g., Normality,
+      Proportional Hazards, Homoscedasticity, Linearity).
+    Codelist Ref: CNEW - Assumption Type
+    Inherited From: null
+  - Attribute Name: evaluationMethod
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Assumption Evaluation Method
+    Definition: The method used to test or evaluate the assumption (e.g., Shapiro-Wilk
+      test, Schoenfeld residuals, Levene's test, Q-Q plot).
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: violationHandling
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Violation Handling
+    Definition: The pre-specified action to be taken if the assumption is found to be
+      violated (e.g., apply non-parametric alternative, use robust standard errors).
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: testedFor
+    Data Type: StatisticalAnalysisApproach
+    NCI C- Code: null
+    Cardinality: 0..*
+    Preferred Term: null
+    Definition: A USDM relationship linking this assumption check to the
+      StatisticalAnalysisApproach(es) it applies to.
+    Codelist Ref: null
+    Inherited From: null
+
+CensoringRule:
+  details:
+    Data Type: null
+    NCI C- Code: CNEW
+    Cardinality: 0..*
+    Preferred Term: Censoring Rule
+    Definition: Defines the explicit rules for time-to-event endpoints, specifying
+      what constitutes the primary event, the conditions for censoring, and how
+      competing risks or treatment switches are handled.
+    Codelist Ref: null
+    Inherited From: null
+  attributes:
+  - Attribute Name: id
+    Data Type: string
+    NCI C- Code: null
+    Cardinality: 1
+    Preferred Term: null
+    Definition: null
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: eventDefinition
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Event Definition
+    Definition: Defines what constitutes the primary event for the time-to-event
+      endpoint (e.g., death from any cause, first confirmed disease progression).
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: censoringReason
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Censoring Reason
+    Definition: The conditions under which a subject's observation is censored rather
+      than counted as an event (e.g., lost to follow-up, withdrawal of consent,
+      study end without event).
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: censoringDate
+    Data Type: Code
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Censoring Date Rule
+    Definition: The date rule applied when determining the censoring date for a subject
+      (e.g., Last Known Alive Date, Last Assessment Date, Date of Last Contact).
+    Codelist Ref: CNEW - Censoring Date Rule
+    Inherited From: null
+  - Attribute Name: competingRisksHandling
+    Data Type: Code
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Competing Risks Handling
+    Definition: The approach used to handle competing risks or treatment switches
+      (e.g., Cause-Specific Hazard, Fine-Gray Sub-distribution, Censored at Switch).
+    Codelist Ref: CNEW - Competing Risks Method
+    Inherited From: null
+  - Attribute Name: appliesToEstimand
+    Data Type: Estimand
+    NCI C- Code: null
+    Cardinality: 1..*
+    Preferred Term: null
+    Definition: A USDM relationship identifying the Estimand(s) whose event and
+      censoring rules this CensoringRule governs. Mandatory — every CensoringRule
+      must be anchored to at least one Estimand. Previously absent, which left
+      CensoringRule structurally orphaned in the graph.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: appliesToSAA
+    Data Type: StatisticalAnalysisApproach
+    NCI C- Code: null
+    Cardinality: 0..1
+    Preferred Term: null
+    Definition: A USDM relationship identifying the StatisticalAnalysisApproach for
+      which this CensoringRule provides the event and censoring specification.
+      Optional because the SAA link can be derived transitively through the Estimand.
+    Codelist Ref: null
+    Inherited From: null
+
+SensitivityAnalysis:
+  details:
+    Data Type: null
+    NCI C- Code: CNEW
+    Cardinality: 0..*
+    Preferred Term: Sensitivity Analysis
+    Definition: An analysis that targets the same estimand as the primary analysis
+      but under different assumptions, to evaluate the robustness of the primary
+      result.
+    Codelist Ref: null
+    Inherited From: null
+  attributes:
+  - Attribute Name: id
+    Data Type: string
+    NCI C- Code: null
+    Cardinality: 1
+    Preferred Term: null
+    Definition: null
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: deviationFromMainApproach
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Deviation From Main Approach
+    Definition: Specifies in what way the assumptions or methods of this sensitivity
+      analysis differ from the primary analysis (e.g., different missing data
+      assumption, alternative model, alternative population).
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: sensitivityAnalysisType
+    Data Type: Code
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Sensitivity Analysis Type
+    Definition: Categorises the nature of the deviation (e.g., Missing Data Assumption,
+      Alternative Population, Alternative Model, Tipping Point).
+    Codelist Ref: CNEW - Sensitivity Analysis Type
+    Inherited From: null
+  - Attribute Name: missingDataAssumption
+    Data Type: Code
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Missing Data Assumption Type
+    Definition: The specific missing data assumption applied in this sensitivity
+      analysis (e.g., Jump to Reference, Copy Reference, Tipping Point, MAR).
+    Codelist Ref: CNEW - Missing Data Assumption
+    Inherited From: null
+  - Attribute Name: mirrorsPrimaryAnalysis
+    Data Type: StatisticalAnalysisApproach
+    NCI C- Code: null
+    Cardinality: 1
+    Preferred Term: null
+    Definition: A USDM relationship identifying the primary StatisticalAnalysisApproach
+      that this sensitivity analysis mirrors and tests the robustness of.
+    Codelist Ref: null
+    Inherited From: null
+
+SupplementaryAnalysis:
+  details:
+    Data Type: null
+    NCI C- Code: CNEW
+    Cardinality: 0..*
+    Preferred Term: Supplementary Analysis
+    Definition: An additional pre-specified analysis that addresses the same estimand
+      as the main analysis but provides a different analytical perspective without
+      challenging the primary method's assumptions. Examples include a per-protocol
+      view alongside ITT, an additional summary timepoint, a supportive descriptive
+      tabulation, or an alternative presentation of the same data. Distinct from
+      SensitivityAnalysis (which tests robustness under different assumptions) and
+      from SubgroupAnalysis (which restricts to a subset of the population). Covers
+      SAP template sections 4.1.4 (Supplementary Analyses for the primary objective)
+      and 5.1.2 (Supportive Secondary analyses).
+    Codelist Ref: null
+    Inherited From: null
+  attributes:
+  - Attribute Name: id
+    Data Type: string
+    NCI C- Code: null
+    Cardinality: 1
+    Preferred Term: null
+    Definition: null
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: name
+    Data Type: string
+    NCI C- Code: C42614
+    Cardinality: 1
+    Preferred Term: Supplementary Analysis Name
+    Definition: The literal identifier of this supplementary analysis (e.g.,
+      "Per-Protocol Analysis — Primary Endpoint", "Additional 12-Month
+      Kaplan-Meier Summary").
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: description
+    Data Type: string
+    NCI C- Code: C70960
+    Cardinality: 1
+    Preferred Term: Supplementary Analysis Description
+    Definition: A narrative description of the supplementary analysis, including what
+      it adds beyond the main analysis and any differences in method or scope.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: supplementaryType
+    Data Type: Code
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Supplementary Analysis Type
+    Definition: Categorises the nature of the supplementary analysis (e.g., Alternative
+      Population, Additional Timepoint, Alternative Presentation, Per Protocol,
+      Supportive Descriptive).
+    Codelist Ref: CNEW - Supplementary Analysis Type
+    Inherited From: null
+  - Attribute Name: appliesToEstimand
+    Data Type: Estimand
+    NCI C- Code: null
+    Cardinality: 0..*
+    Preferred Term: null
+    Definition: A USDM relationship identifying the Estimand(s) this supplementary
+      analysis supports. Optional because some supplementary analyses (e.g., a
+      descriptive listing) may not be formally linked to a specific estimand.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: appliesToEndpoint
+    Data Type: Endpoint
+    NCI C- Code: null
+    Cardinality: 0..*
+    Preferred Term: null
+    Definition: A USDM relationship identifying the Endpoint(s) this supplementary
+      analysis addresses.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: appliesToPopulation
+    Data Type: AnalysisPopulation
+    NCI C- Code: null
+    Cardinality: 0..1
+    Preferred Term: null
+    Definition: A USDM relationship identifying the AnalysisPopulation on which this
+      supplementary analysis is performed. If absent, the population is the same as
+      the parent estimand's analysisPopulation.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: notes
+    Data Type: NarrativeContent
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Supplementary Analysis Notes
+    Definition: A USDM relationship capturing any unstructured notes relevant to this
+      supplementary analysis, including the SAP section reference and rationale.
+    Codelist Ref: null
+    Inherited From: null
+
+StatisticalHypothesis:
+  details:
+    Data Type: null
+    NCI C- Code: CNEW
+    # Changed from 1..* to 0.*. The prior 1..* constraint forced EAP, Phase 1,
+    # single-arm descriptive, and observational studies to create nominal placeholder
+    # entries (significanceLevel=0.0, testingSidedness=Not Applicable) that corrupt
+    # schema integrity for all non-confirmatory studies. Zero instances is now the
+    # correct and semantically meaningful representation for non-confirmatory studies.
+    # Confirmatory studies still declare one instance per hypothesis family.
+    Cardinality: 0..*
+    Preferred Term: Statistical Hypothesis
+    Definition: Formalizes the decision criteria for an endpoint, specifying the null
+      and alternative hypotheses, the testing framework, and significance level.
+      Only instantiated for confirmatory studies with formal hypothesis testing.
+      Zero instances is the correct representation for EAP, Phase 1, single-arm
+      descriptive, and observational studies.
+    Codelist Ref: null
+    Inherited From: null
+  attributes:
+  - Attribute Name: id
+    Data Type: string
+    NCI C- Code: null
+    Cardinality: 1
+    Preferred Term: null
+    Definition: null
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: hypothesisType
+    Data Type: Code
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Hypothesis Type
+    Definition: Classifies the nature of the hypothesis test (e.g., Superiority,
+      Non-Inferiority, Equivalence).
+    Codelist Ref: CNEW - Hypothesis Type
+    Inherited From: null
+  - Attribute Name: significanceLevel
+    Data Type: Float
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Alpha Significance Level
+    Definition: The nominal significance level (alpha) used for the hypothesis test
+      (e.g., 0.05).
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: testingSidedness
+    Data Type: Code
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Testing Sidedness
+    Definition: Indicates whether the hypothesis test is one-sided or two-sided.
+    Codelist Ref: CNEW - Testing Sidedness
+    Inherited From: null
+  - Attribute Name: nonInferiorityMargin
+    Data Type: Float
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Non-Inferiority Margin
+    Definition: The pre-specified non-inferiority margin (delta). Applicable only when
+      hypothesisType is Non-Inferiority.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: nullHypothesisStatement
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Null Hypothesis Statement
+    Definition: A narrative statement of the null hypothesis. Particularly useful for
+      complex composite or co-primary hypotheses.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: appliesToEstimand
+    Data Type: Estimand
+    NCI C- Code: null
+    Cardinality: 1..*
+    Preferred Term: null
+    Definition: A USDM relationship identifying the Estimand(s) to which this hypothesis
+      applies. Required so that the hypothesis is directly traversable from the
+      estimand graph without relying solely on the StudyDesign containment.
+    Codelist Ref: null
+    Inherited From: null
+
+MultiplicityAdjustment:
+  details:
+    Data Type: null
+    NCI C- Code: CNEW
+    Cardinality: 0..*
+    Preferred Term: Multiplicity Adjustment
+    Definition: The method for controlling overall Type I error across a family of
+      hypotheses, study arms, or endpoints. One instance per distinct testing family;
+      multiple instances when a trial employs separate multiplicity strategies for
+      separate hypothesis families (e.g., fixed-sequence for efficacy plus Bonferroni
+      for a safety composite family).
+    Codelist Ref: null
+    Inherited From: null
+  attributes:
+  - Attribute Name: id
+    Data Type: string
+    NCI C- Code: null
+    Cardinality: 1
+    Preferred Term: null
+    Definition: null
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: adjustmentMethod
+    Data Type: Code
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Multiplicity Adjustment Method
+    Definition: The specific procedure used to control multiplicity (e.g., Fixed
+      Sequence, Hierarchical Testing, Bonferroni, Hochberg, Alpha Spending).
+    Codelist Ref: CNEW - Multiplicity Adjustment Method
+    Inherited From: null
+  - Attribute Name: controlledError
+    Data Type: Code
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Controlled Error Type
+    Definition: Specifies whether the Family-Wise Error Rate (FWER) or False Discovery
+      Rate (FDR) is being controlled by this adjustment procedure.
+    Codelist Ref: CNEW - Error Rate Type
+    Inherited From: null
+  - Attribute Name: familyDescription
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Hypothesis Family Description
+    Definition: Describes the family of hypotheses to which this adjustment applies
+      (e.g., Primary and key secondary endpoints, Co-primary endpoints).
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: sequenceOrder
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Testing Sequence Order
+    Definition: The pre-specified testing sequence for fixed-sequence or hierarchical
+      procedures (e.g., Endpoint 1 then Endpoint 2 then Endpoint 3).
+    Codelist Ref: null
+    Inherited From: null
+
+MissingDataStrategy:
+  details:
+    Data Type: null
+    NCI C- Code: CNEW
+    Cardinality: 1..*
+    Preferred Term: Missing Data Strategy
+    Definition: Standardises the approach for handling missing outcome data, including
+      the imputation method, justification per ICH E9(R1), and the populations,
+      endpoints, and estimands to which it applies. One instance per distinct missing
+      data strategy; multiple instances when different endpoints or estimands require
+      different handling rules.
+    Codelist Ref: null
+    Inherited From: null
+  attributes:
+  - Attribute Name: id
+    Data Type: string
+    NCI C- Code: null
+    Cardinality: 1
+    Preferred Term: null
+    Definition: null
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: strategyType
+    Data Type: Code
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Missing Data Strategy Type
+    Definition: The imputation or handling method applied to missing data (e.g., MAR
+      Complete Case, Multiple Imputation, LOCF, BOCF, Jump to Reference).
+    Codelist Ref: CNEW - Missing Data Method
+    Inherited From: null
+  - Attribute Name: numberOfDatasets
+    Data Type: Integer
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Number of Imputed Datasets
+    Definition: In the case of multiple imputation, the number of imputed datasets
+      generated. Not applicable for single-imputation methods.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: justification
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Missing Data Justification
+    Definition: The rationale for the chosen missing data assumption, as required by
+      ICH E9(R1).
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: imputationModel
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Imputation Model
+    Definition: For multiple imputation, specifies the imputation model including the
+      variables used, predictor set, and any auxiliary covariates.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: appliesTo
+    Data Type: AnalysisPopulation
+    NCI C- Code: null
+    Cardinality: 0..*
+    Preferred Term: null
+    Definition: A USDM relationship identifying the AnalysisPopulation(s) to which
+      this missing data strategy applies.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: appliesToEndpoint
+    Data Type: Endpoint
+    NCI C- Code: null
+    Cardinality: 0..*
+    Preferred Term: null
+    Definition: A USDM relationship identifying the Endpoint(s) to which this missing
+      data strategy applies.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: appliesToEstimand
+    Data Type: Estimand
+    NCI C- Code: null
+    Cardinality: 0..*
+    Preferred Term: null
+    Definition: A USDM relationship identifying the Estimand(s) to which this missing
+      data strategy applies.
+    Codelist Ref: null
+    Inherited From: null
+
+DataHandlingConvention:
+  details:
+    Data Type: null
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Data Handling Convention
+    Definition: Houses the general rules applied across the dataset, including baseline
+      definition, visit window assignment, derived variable conventions, outlier
+      handling, and study day calculation.
+    Codelist Ref: null
+    Inherited From: null
+  attributes:
+  - Attribute Name: id
+    Data Type: string
+    NCI C- Code: null
+    Cardinality: 1
+    Preferred Term: null
+    Definition: null
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: baselineDefinition
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Baseline Definition
+    Definition: The common definition of baseline used across analyses (e.g., last
+      non-missing assessment prior to first dose date).
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: visitWindowRule
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Visit Window Rule
+    Definition: The rule for mapping actual visit dates to scheduled protocol visits
+      for analysis purposes, including midpoint logic for overlapping windows.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: derivedVariableConvention
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Derived Variable Convention
+    Definition: General rules for computing derived analysis variables (e.g., change
+      from baseline formula, percentage change formula).
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: outlierHandling
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Outlier Handling Rule
+    Definition: Pre-specified rules for identifying and handling outliers or implausible
+      values.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: studyDayCalculation
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Study Day Calculation
+    Definition: The formula or convention used to compute study day from event and
+      reference dates, including how Day 1 is defined and how negative study days
+      are handled.
+    Codelist Ref: null
+    Inherited From: null
+
+ProtocolDeviationHandling:
+  details:
+    Data Type: null
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Protocol Deviation Handling
+    Definition: Documents how protocol deviations are classified, reviewed, and how
+      they impact subject inclusion in analysis populations.
+    Codelist Ref: null
+    Inherited From: null
+  attributes:
+  - Attribute Name: id
+    Data Type: string
+    NCI C- Code: null
+    Cardinality: 1
+    Preferred Term: null
+    Definition: null
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: impactOnAnalysisSet
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Impact on Analysis Set
+    Definition: Describes how the deviation type changes subject inclusion in analysis
+      populations (e.g., major deviations exclude subjects from the Per Protocol Set).
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: deviationCategory
+    Data Type: Code
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Deviation Category
+    Definition: Classifies the deviation as Major or Minor, where Major deviations
+      typically affect the integrity of the primary analysis.
+    Codelist Ref: CNEW - Protocol Deviation Category
+    Inherited From: null
+  - Attribute Name: reviewProcess
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Deviation Review Process
+    Definition: Describes the blinded review process for classifying and adjudicating
+      deviations prior to database lock and unblinding.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: affectsPopulation
+    Data Type: AnalysisPopulation
+    NCI C- Code: null
+    Cardinality: 1..*
+    Preferred Term: null
+    Definition: A USDM relationship identifying the AnalysisPopulation(s) whose
+      membership is affected by protocol deviations of this category.
+    Codelist Ref: null
+    Inherited From: null
+
+# ==============================================================================
+# PART 3: NEW SAFETY & SIZING CLASSES
+# Control adverse event reporting rules, exposure, and interim adaptations.
+# ==============================================================================
+
+SafetyAnalysisFramework:
+  details:
+    Data Type: null
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Safety Analysis Framework
+    Definition: Acts as the parent class for overarching principles and global settings
+      applying to all safety analyses and reporting within the study. Owns all
+      AdverseEventDefinition instances via the adverseEventDefinitions relationship
+      attribute.
+    Codelist Ref: null
+    Inherited From: null
+  attributes:
+  - Attribute Name: id
+    Data Type: string
+    NCI C- Code: null
+    Cardinality: 1
+    Preferred Term: null
+    Definition: null
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: dictionary
+    Data Type: Code
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Safety Coding Dictionary
+    Definition: The medical terminology dictionary used for coding adverse events and
+      medical history (e.g., MedDRA, SNOMED CT).
+    Codelist Ref: CNEW - Safety Coding Dictionary
+    Inherited From: null
+  - Attribute Name: reportingPeriod
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Safety Reporting Period
+    Definition: The observation window during which safety data is collected and
+      reported (e.g., from first dose to 30 days after last dose).
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: gradeSystem
+    Data Type: Code
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Severity Grading System
+    Definition: The global severity grading system applied across all adverse event
+      assessments (e.g., NCI-CTCAE v5.0, WHO toxicity scale).
+    Codelist Ref: CNEW - Severity Grading System
+    Inherited From: null
+  - Attribute Name: adverseEventDefinitions
+    Data Type: AdverseEventDefinition
+    NCI C- Code: null
+    Cardinality: 1..*
+    Preferred Term: null
+    Definition: A USDM relationship linking SafetyAnalysisFramework to its constituent
+      AdverseEventDefinition entries. SafetyAnalysisFramework is the owner and
+      container of all AdverseEventDefinition instances for the study.
+    Codelist Ref: null
+    Inherited From: null
+
+AdverseEventDefinition:
+  details:
+    Data Type: null
+    NCI C- Code: CNEW
+    Cardinality: 0..*
+    Preferred Term: Adverse Event Definition
+    Definition: Provides a structured taxonomy for classifying and defining adverse
+      events to prevent fragmentation across SAP sections.
+    Codelist Ref: null
+    Inherited From: null
+  attributes:
+  - Attribute Name: id
+    Data Type: string
+    NCI C- Code: null
+    Cardinality: 1
+    Preferred Term: null
+    Definition: null
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: eventType
+    Data Type: Code
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Adverse Event Type
+    Definition: Classifies the adverse event category (e.g., All AEs, Serious AEs,
+      AEs of Special Interest, Treatment-Related AEs, AEs Leading to Discontinuation).
+    Codelist Ref: CNEW - AE Event Type
+    Inherited From: null
+  - Attribute Name: treatmentEmergentRule
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Treatment-Emergent Rule
+    Definition: The rule defining when an adverse event is considered treatment-emergent
+      (e.g., any event with onset on or after the date of first dose and no later
+      than 30 days after last dose).
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: severityGradingSystem
+    Data Type: Code
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Severity Grading System
+    Definition: The standard grading system applied to this event type, if different
+      from the global system declared in SafetyAnalysisFramework.
+    Codelist Ref: CNEW - Severity Grading System
+    Inherited From: null
+  - Attribute Name: causalityAssessment
+    Data Type: boolean
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Causality Assessment Flag
+    Definition: Indicates whether causality to study drug is assessed and recorded
+      for this adverse event type.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: reportingThreshold
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Reporting Threshold
+    Definition: The minimum severity, grade, or frequency threshold required for
+      events of this type to be included in summary tables (e.g., Grade >= 2,
+      occurring in >= 5% of subjects).
+    Codelist Ref: null
+    Inherited From: null
+
+ExposureCalculationRule:
+  details:
+    Data Type: null
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Exposure Calculation Rule
+    Definition: Defines how the extent of exposure to study intervention is
+      mathematically quantified for use in safety analyses and incidence rate
+      calculations.
+    Codelist Ref: null
+    Inherited From: null
+  attributes:
+  - Attribute Name: id
+    Data Type: string
+    NCI C- Code: null
+    Cardinality: 1
+    Preferred Term: null
+    Definition: null
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: calculationMethod
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Exposure Calculation Method
+    Definition: The formula or method used to compute total exposure (e.g., number
+      of days from first dose to last dose + 1; cumulative dose = dose x duration).
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: exposureUnit
+    Data Type: Code
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Exposure Unit
+    Definition: The unit of measurement for the computed exposure value (e.g., days,
+      patient-years, mg, mg·day).
+    Codelist Ref: CNEW - Exposure Unit
+    Inherited From: null
+  - Attribute Name: referenceDate
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Exposure Reference Date
+    Definition: The start date reference used in exposure calculations (e.g., date of
+      first dose, date of randomisation).
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: appliesTo
+    Data Type: StudyIntervention
+    NCI C- Code: null
+    Cardinality: 1..*
+    Preferred Term: null
+    Definition: A USDM relationship linking this exposure calculation rule to the
+      specific StudyIntervention(s) it applies to.
+    Codelist Ref: null
+    Inherited From: null
+
+ClinicalSignificanceCriteria:
+  details:
+    Data Type: null
+    NCI C- Code: CNEW
+    Cardinality: 0..*
+    Preferred Term: Clinical Significance Criteria
+    Definition: Defines the pre-specified boundaries for when a laboratory, vital sign,
+      or ECG result becomes potentially clinically significant or markedly abnormal.
+    Codelist Ref: null
+    Inherited From: null
+  attributes:
+  - Attribute Name: id
+    Data Type: string
+    NCI C- Code: null
+    Cardinality: 1
+    Preferred Term: null
+    Definition: null
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: parameter
+    Data Type: Code
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Clinical Parameter
+    Definition: The specific laboratory test, vital sign, or ECG parameter being
+      evaluated (e.g., ALT, QTcF, Systolic Blood Pressure).
+    Codelist Ref: SDTM Terminology
+    Inherited From: null
+  - Attribute Name: thresholdValue
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Threshold Value
+    Definition: The actual numeric or descriptive threshold defining clinical significance
+      (e.g., >3x ULN, <60 bpm, >500 ms).
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: direction
+    Data Type: Code
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Threshold Direction
+    Definition: Indicates whether the threshold applies to high values, low values,
+      or both directions of abnormality.
+    Codelist Ref: CNEW - Threshold Direction
+    Inherited From: null
+  - Attribute Name: referenceStandard
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Reference Standard
+    Definition: The reference standard or normal range used to determine abnormality
+      (e.g., central laboratory normal ranges, ULN defined by local laboratory).
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: appliesToTimepoint
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Applies To Timepoint
+    Definition: The visit or assessment window to which this clinical significance
+      criterion applies (e.g., any post-baseline visit, Week 24 assessment).
+    Codelist Ref: null
+    Inherited From: null
+
+SampleSizeDetermination:
+  details:
+    Data Type: null
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Sample Size Determination
+    Definition: Structures the power calculation and sample size justification,
+      documenting all assumptions, the target effect size, power, dropout rate,
+      and allocation ratio.
+    Codelist Ref: null
+    Inherited From: null
+  attributes:
+  - Attribute Name: id
+    Data Type: string
+    NCI C- Code: null
+    Cardinality: 1
+    Preferred Term: null
+    Definition: null
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: estimatedTotalSample
+    Data Type: Integer
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Estimated Total Sample Size
+    Definition: The total expected number of subjects required for the study, after
+      accounting for dropout inflation.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: power
+    Data Type: Float
+    NCI C- Code: CNEW
+    # Changed from 1 to 0..1. For EAP and descriptive studies there is no power
+    # calculation; the prior mandatory cardinality forced nominal power=0.0 entries.
+    # Absent power is the correct representation for non-powered studies.
+    Cardinality: 0..1
+    Preferred Term: Statistical Power
+    Definition: The statistical power at which the study is designed to detect the
+      minimum clinically relevant effect (e.g., 0.80, 0.90). Absent for non-powered
+      studies (EAP, Phase 1, descriptive) where sample size is not driven by a power
+      calculation.
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: minimumClinicallyRelevantEffect
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Minimum Clinically Relevant Effect
+    Definition: The minimum treatment effect the study is powered to detect, expressed
+      in terms of the primary endpoint scale (e.g., 3-point difference in HAMD-17
+      score, hazard ratio of 0.75).
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: dropoutRate
+    Data Type: Float
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Assumed Dropout Rate
+    Definition: The assumed proportion of subjects expected to withdraw or be lost to
+      follow-up, used to inflate the calculated sample size (e.g., 0.15 for 15%).
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: randomisationRatio
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Randomisation Ratio
+    Definition: The allocation ratio of subjects across treatment arms (e.g., 1:1,
+      2:1, 1:1:1).
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: assumptionSource
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Assumption Source
+    Definition: The reference or justification for the assumptions used in the power
+      calculation or sample size rationale (e.g., Phase 2 trial results, published
+      literature, licensure timeline estimate).
+    Codelist Ref: null
+    Inherited From: null
+
+InterimAnalysisDefinition:
+  details:
+    Data Type: null
+    NCI C- Code: CNEW
+    Cardinality: 0..*
+    Preferred Term: Interim Analysis Definition
+    Definition: Structures the pre-specified rules for conducting an analysis of
+      accumulating data before trial completion, including the timing trigger, the
+      body conducting it, and any formal decision rule.
+    Codelist Ref: null
+    Inherited From: null
+  attributes:
+  - Attribute Name: id
+    Data Type: string
+    NCI C- Code: null
+    Cardinality: 1
+    Preferred Term: null
+    Definition: null
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: analysisNumber
+    Data Type: Integer
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Interim Analysis Number
+    Definition: The sequential number of this interim look within the overall interim
+      analysis plan (e.g., 1 for the first interim, 2 for the second).
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: timingTrigger
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 1
+    Preferred Term: Timing Trigger
+    Definition: The milestone or condition that triggers this interim analysis (e.g.,
+      after 50% of planned events, after 6 months of follow-up, after 200 subjects
+      enrolled).
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: conductedBy
+    Data Type: string
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Conducted By
+    Definition: The body responsible for conducting and reviewing this interim analysis
+      (e.g., Independent Data Monitoring Committee, Sponsor Unblinded Team).
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: decisionRuleType
+    Data Type: Code
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Decision Rule Type
+    Definition: The classification of the formal statistical decision rule evaluated
+      at this interim look (e.g., Binding Futility, Non-Binding Futility, Efficacy
+      Stopping, Sample Size Re-estimation).
+    Codelist Ref: CNEW - Decision Rule Type
+    Inherited From: null
+  - Attribute Name: boundaryValue
+    Data Type: Float
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Statistical Boundary Value
+    Definition: The statistical boundary evaluated at this interim look (e.g., the
+      O'Brien-Fleming boundary p-value, the futility z-score).
+    Codelist Ref: null
+    Inherited From: null
+  - Attribute Name: alphaSpent
+    Data Type: Float
+    NCI C- Code: CNEW
+    Cardinality: 0..1
+    Preferred Term: Cumulative Alpha Spent
+    Definition: The cumulative alpha spent at this interim look for alpha-spending
+      function designs (e.g., O'Brien-Fleming, Lan-DeMets).
+    Codelist Ref: null
+    Inherited From: null

@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>USDM–SADM Knowledge Graph</title>
+    <script src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        html, body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background: #f4f7f9;
+            color: #333;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+        }
+        body {
+            display: flex;
+            flex-direction: column;
+        }
+        header {
+            background: #2c3e50;
+            color: #fff;
+            padding: 14px 24px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-shrink: 0;
+            z-index: 10;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.2);
+        }
+        header h1 { font-size: 1.1rem; font-weight: 600; }
+        header p  { font-size: 0.8rem; color: #bdc3c7; margin-top: 2px; }
+        .legend {
+            display: flex;
+            gap: 14px;
+            flex-wrap: wrap;
+            align-items: center;
+        }
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            font-size: 0.72rem;
+            color: #ecf0f1;
+        }
+        .legend-dot {
+            width: 11px; height: 11px;
+            border-radius: 2px;
+            flex-shrink: 0;
+        }
+        .toolbar {
+            background: #fff;
+            border-bottom: 1px solid #dde3ea;
+            padding: 8px 20px;
+            display: flex;
+            gap: 8px;
+            align-items: center;
+            flex-shrink: 0;
+        }
+        .toolbar button {
+            padding: 5px 12px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            background: #fff;
+            font-size: 0.78rem;
+            cursor: pointer;
+            transition: background 0.15s;
+        }
+        .toolbar button:hover { background: #ecf0f1; }
+        .toolbar button.active { background: #2c3e50; color: #fff; border-color: #2c3e50; }
+        .toolbar span { font-size: 0.78rem; color: #7f8c8d; margin-left: 8px; }
+        #kg {
+            flex: 1 1 0;
+            min-height: 0;
+            width: 100%;
+        }
+        .vis-tooltip {
+            background: #fff !important;
+            border: 1px solid #bdc3c7 !important;
+            border-radius: 5px !important;
+            font-family: inherit !important;
+            font-size: 13px !important;
+            color: #2c3e50 !important;
+            padding: 12px 14px !important;
+            box-shadow: 0 4px 14px rgba(0,0,0,0.12) !important;
+            max-width: 360px !important;
+            white-space: pre-wrap !important;
+            line-height: 1.5 !important;
+            z-index: 9999 !important;
+        }
+    </style>
+</head>
+<body>
+
+<header>
+    <div>
+        <h1>USDM → SADM Knowledge Graph &nbsp;·&nbsp; Gamida Cell EAP — Omidubicel</h1>
+        <p>Protocol anchors (USDM) → bridge → Statistical plan (SADM) &nbsp;·&nbsp; Scroll to zoom · Click node for details</p>
+    </div>
+    <div class="legend">
+        <div class="legend-item"><div class="legend-dot" style="background:#1a6694"></div>BTA / Intervention</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#2c3e50"></div>Objective</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#c0392b"></div>Endpoint</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#d35400"></div>Activity</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#2980b9"></div>Estimand</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#e67e22"></div>ICE</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#8e44ad"></div>Population</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#16a085"></div>SAA</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#7f8c8d"></div>Censoring</div>
+    </div>
+</header>
+
+<div class="toolbar">
+    <button onclick="filterGroup('all')" class="active" id="btn-all">All</button>
+    <button onclick="filterGroup('usdm')" id="btn-usdm">USDM only</button>
+    <button onclick="filterGroup('sadm')" id="btn-sadm">SADM only</button>
+    <button onclick="filterGroup('bridge')" id="btn-bridge">Bridge</button>
+    <button onclick="resetView()">Reset view</button>
+    <span id="status">Scroll to zoom · Drag canvas to pan</span>
+</div>
+
+<div id="kg"></div>
+
+<script>
+// ─────────────────────────────────────────────────────────────────────────────
+// DATA
+// ─────────────────────────────────────────────────────────────────────────────
+const BTA = { id: 'bta_001', decode: 'Hematological Malignancy' };
+
+const INTERVENTIONS = [
+    { id: 'int_usdm_cf', name: 'Omidubicel CF', type: 'Biological' },
+    { id: 'int_usdm_nf', name: 'Omidubicel NF', type: 'Biological' }
+];
+
+const OBJECTIVES = [
+    { id: 'obj_primary',   level: 'Primary',   name: 'Primary Efficacy Objective',
+      text: 'Assess time from transplant to neutrophil engraftment in patients receiving omidubicel.' },
+    { id: 'obj_secondary', level: 'Secondary', name: 'Secondary Efficacy Objective',
+      text: 'Evaluate secondary outcomes: platelet engraftment, survival, GvHD, graft failure, relapse, chimerism, safety.' },
+    { id: 'obj_safety',    level: 'Safety',    name: 'Safety Objective',
+      text: 'Assess safety and tolerability of omidubicel transplantation.' }
+];
+
+const ENDPOINTS = [
+    { id: 'ep_001', name: 'Time to Neutrophil Engraftment',         type: 'Primary',   obj: 'obj_primary',
+      desc: 'First of 3 consecutive days ANC ≥ 0.5×10⁹/L by Day 42. Primary graft failure = failure by Day 42 or 2nd SCT ≤ Day 42.' },
+    { id: 'ep_002', name: 'Time to Plt Engraftment >20k',           type: 'Secondary', obj: 'obj_secondary',
+      desc: 'First of 3 consecutive measurements on different days with platelet ≥ 20,000 cells/µl, no transfusion in preceding 7 days.' },
+    { id: 'ep_003', name: 'Time to Plt Engraftment >50k',           type: 'Secondary', obj: 'obj_secondary',
+      desc: 'First of 3 consecutive measurements on different days with platelet ≥ 50,000 cells/µl, no transfusion in preceding 7 days.' },
+    { id: 'ep_004', name: 'Non-Relapse Mortality',                  type: 'Secondary', obj: 'obj_secondary',
+      desc: 'Death not preceded by disease relapse. Measured from transplant date.' },
+    { id: 'ep_005', name: 'Overall Survival',                       type: 'Secondary', obj: 'obj_secondary',
+      desc: 'Time from transplantation to death from any cause.' },
+    { id: 'ep_006', name: 'Disease-Free Survival',                  type: 'Secondary', obj: 'obj_secondary',
+      desc: 'Survival without relapse or death from any cause, whichever first.' },
+    { id: 'ep_007', name: 'Donor Chimerism',                        type: 'Secondary', obj: 'obj_secondary',
+      desc: 'Proportion ≥ 95% donor chimerism at Days 42, 100, 730.' },
+    { id: 'ep_008', name: 'Secondary Graft Failure',                type: 'Secondary', obj: 'obj_secondary',
+      desc: 'Loss of graft after initial neutrophil engraftment.' },
+    { id: 'ep_009', name: 'Acute GvHD Grade II–IV',                 type: 'Secondary', obj: 'obj_secondary',
+      desc: 'Time to first acute GvHD grade II–IV following transplant in engrafted patients.' },
+    { id: 'ep_010', name: 'Acute GvHD Grade III–IV',                type: 'Secondary', obj: 'obj_secondary',
+      desc: 'Time to first acute GvHD grade III–IV following transplant in engrafted patients.' },
+    { id: 'ep_011', name: 'Chronic GvHD',                           type: 'Secondary', obj: 'obj_secondary',
+      desc: 'Time to first chronic GvHD following transplant in engrafted patients.' },
+    { id: 'ep_012', name: 'Disease Relapse',                        type: 'Secondary', obj: 'obj_secondary',
+      desc: 'Time from transplant to return/progression of underlying hematological malignancy.' },
+    { id: 'ep_013', name: 'Safety & Tolerability',                  type: 'Safety',    obj: 'obj_safety',
+      desc: 'Descriptive summary of AEs, infusion reactions, TEAEs, serious AEs.' },
+    { id: 'ep_014', name: 'GRFS',                                   type: 'Secondary', obj: 'obj_secondary',
+      desc: 'Composite: first of acute GvHD III–IV, chronic GvHD, relapse, or death. SAP-defined.' },
+    { id: 'ep_015', name: 'cGRFS',                                  type: 'Secondary', obj: 'obj_secondary',
+      desc: 'Composite: first of chronic GvHD, relapse, or death. SAP-defined.' }
+];
+
+// Activity → Endpoint inference (cdashDomain/category → endpoint)
+const ACT_EP_LINKS = [
+    { act: 'ACT-030', ep: 'ep_001', label: 'measures ANC' },
+    { act: 'ACT-030', ep: 'ep_002', label: 'measures platelet' },
+    { act: 'ACT-030', ep: 'ep_003', label: 'measures platelet' },
+    { act: 'ACT-036', ep: 'ep_007', label: 'measures chimerism' },
+    { act: 'ACT-038', ep: 'ep_009', label: 'assesses GvHD' },
+    { act: 'ACT-038', ep: 'ep_010', label: 'assesses GvHD' },
+    { act: 'ACT-039', ep: 'ep_011', label: 'assesses GvHD' },
+    { act: 'ACT-026', ep: 'ep_013', label: 'captures AEs' },
+    { act: 'ACT-037', ep: 'ep_004', label: 'assesses disease' },
+    { act: 'ACT-037', ep: 'ep_012', label: 'assesses disease' }
+];
+
+// Grouped representative activities only (not all 41 — keep KG readable)
+const ACTIVITIES = [
+    { id: 'ACT-030', name: 'CBC Post-Transplant (daily)',    domain: 'LB', cat: 'LABORATORY' },
+    { id: 'ACT-036', name: 'Peripheral Blood Chimerism',     domain: 'LB', cat: 'SPECIMEN' },
+    { id: 'ACT-038', name: 'Assess Acute GvHD',             domain: 'CE', cat: 'SAFETY' },
+    { id: 'ACT-039', name: 'Assess Chronic GvHD',           domain: 'CE', cat: 'SAFETY' },
+    { id: 'ACT-026', name: 'Toxicity Assessment',           domain: 'AE', cat: 'SAFETY' },
+    { id: 'ACT-037', name: 'Disease Assessment per SOC',    domain: 'TU', cat: 'EFFICACY' }
+];
+
+const ESTIMANDS = [
+    { id: 'est_001', ep: 'ep_001', pop: 'ap_001', measure: 'Cumulative Incidence',   ices: ['ice_001','ice_002','ice_003'],
+      desc: 'CIF of neutrophil engraftment by Day 42, with death/2nd transplant/relapse as competing risks.' },
+    { id: 'est_002', ep: 'ep_002', pop: 'ap_001', measure: 'Cumulative Incidence',   ices: ['ice_001','ice_003','ice_004'],
+      desc: 'CIF of platelet engraftment >20k.' },
+    { id: 'est_003', ep: 'ep_003', pop: 'ap_001', measure: 'Cumulative Incidence',   ices: ['ice_001','ice_003','ice_004'],
+      desc: 'CIF of platelet engraftment >50k.' },
+    { id: 'est_004', ep: 'ep_004', pop: 'ap_001', measure: 'Cumulative Incidence',   ices: ['ice_003'],
+      desc: 'CIF of non-relapse mortality; relapse as competing risk.' },
+    { id: 'est_005', ep: 'ep_005', pop: 'ap_001', measure: 'Kaplan-Meier',           ices: ['ice_005'],
+      desc: 'KM overall survival estimate.' },
+    { id: 'est_006', ep: 'ep_006', pop: 'ap_001', measure: 'Kaplan-Meier',           ices: ['ice_001','ice_003','ice_005'],
+      desc: 'KM disease-free survival.' },
+    { id: 'est_007', ep: 'ep_007', pop: 'ap_001', measure: 'Proportion',             ices: ['ice_011'],
+      desc: 'Proportion ≥95% donor chimerism at Days 42, 100, 730.' },
+    { id: 'est_008', ep: 'ep_008', pop: 'ap_001', measure: 'Cumulative Incidence',   ices: ['ice_001','ice_003','ice_006'],
+      desc: 'CIF of secondary graft failure.' },
+    { id: 'est_009', ep: 'ep_012', pop: 'ap_001', measure: 'Cumulative Incidence',   ices: ['ice_001'],
+      desc: 'CIF of disease relapse; death as competing risk.' },
+    { id: 'est_010', ep: 'ep_009', pop: 'ap_001', measure: 'Cumulative Incidence',   ices: ['ice_001','ice_003','ice_007','ice_008'],
+      desc: 'CIF of acute GvHD grade II–IV in engrafted patients.' },
+    { id: 'est_011', ep: 'ep_010', pop: 'ap_001', measure: 'Cumulative Incidence',   ices: ['ice_001','ice_003','ice_007','ice_008'],
+      desc: 'CIF of acute GvHD grade III–IV in engrafted patients.' },
+    { id: 'est_012', ep: 'ep_011', pop: 'ap_001', measure: 'Cumulative Incidence',   ices: ['ice_001','ice_003','ice_007','ice_008'],
+      desc: 'CIF of chronic GvHD in engrafted patients.' },
+    { id: 'est_013', ep: 'ep_014', pop: 'ap_001', measure: 'Kaplan-Meier',           ices: ['ice_001','ice_003','ice_009','ice_010'],
+      desc: 'KM GRFS estimate.' },
+    { id: 'est_014', ep: 'ep_015', pop: 'ap_001', measure: 'Kaplan-Meier',           ices: ['ice_001','ice_003','ice_010'],
+      desc: 'KM cGRFS estimate.' },
+    { id: 'est_015', ep: 'ep_013', pop: 'ap_001', measure: 'Descriptive',            ices: ['ice_001'],
+      desc: 'Descriptive safety summary across all transplanted patients.' }
+];
+
+const ICES = [
+    { id: 'ice_001', name: 'Death (Any Cause)',              strategy: 'Composite',
+      desc: 'Competing risk in all CIF analyses; event component in KM composites.' },
+    { id: 'ice_002', name: '2nd Transplant ≤ Day 42',        strategy: 'Composite',
+      desc: 'Competing risk for primary engraftment estimand.' },
+    { id: 'ice_003', name: 'Disease Relapse',                strategy: 'Composite',
+      desc: 'Competing risk across engraftment, NRM, DFS, graft failure, GvHD estimands.' },
+    { id: 'ice_004', name: '2nd Transplant (Post-Engraftment)', strategy: 'Composite',
+      desc: 'Competing risk for platelet engraftment estimands.' },
+    { id: 'ice_005', name: 'Loss to Follow-up',              strategy: 'While on Treatment',
+      desc: 'Censoring event for OS and DFS.' },
+    { id: 'ice_006', name: 'Primary Engraftment Failure',    strategy: 'Composite',
+      desc: 'Competing risk for secondary graft failure estimand.' },
+    { id: 'ice_007', name: 'Failure to Achieve Engraftment', strategy: 'Composite',
+      desc: 'Exclusion criterion for GvHD estimands — patients excluded from denominator.' },
+    { id: 'ice_008', name: 'Secondary Graft Failure',        strategy: 'Composite',
+      desc: 'Competing risk for GvHD estimands.' },
+    { id: 'ice_009', name: 'Acute GvHD III–IV (composite)',  strategy: 'Composite',
+      desc: 'Component event in GRFS composite endpoint.' },
+    { id: 'ice_010', name: 'Chronic GvHD (composite)',       strategy: 'Composite',
+      desc: 'Component event in GRFS and cGRFS composite endpoints.' },
+    { id: 'ice_011', name: 'Pre-Visit Exclusion — Chimerism', strategy: 'While on Treatment',
+      desc: 'Patient excluded from denominator if relapsed, graft failure, or died before chimerism sample.' }
+];
+
+const POPULATIONS = [
+    { id: 'ap_001', name: 'Transplanted Patients',
+      desc: 'Enrolled AND received omidubicel transplantation. Primary analysis set.' },
+    { id: 'ap_002', name: 'All Enrolled Patients',
+      desc: 'Any patient who provided informed consent and was enrolled.' }
+];
+
+const SAAS = [
+    { id: 'saa_001', method: 'Cumulative Incidence Function', est: 'est_001', pop: 'ap_001',
+      desc: 'CIF with death, 2nd transplant ≤ Day 42, and relapse as competing risks. No transplant set as CR at Day 0.' },
+    { id: 'saa_002', method: 'Cumulative Incidence Function', est: 'est_002', pop: 'ap_001',
+      desc: 'CIF for platelet >20k; death, relapse, 2nd transplant as CRs.' },
+    { id: 'saa_003', method: 'Cumulative Incidence Function', est: 'est_003', pop: 'ap_001',
+      desc: 'CIF for platelet >50k; death, relapse, 2nd transplant as CRs.' },
+    { id: 'saa_004', method: 'Cumulative Incidence Function', est: 'est_004', pop: 'ap_001',
+      desc: 'CIF for NRM; relapse as competing risk.' },
+    { id: 'saa_005', method: 'Kaplan-Meier',                  est: 'est_005', pop: 'ap_001',
+      desc: 'KM OS curve with 95% CI. Censored at loss to follow-up.' },
+    { id: 'saa_006', method: 'Kaplan-Meier',                  est: 'est_006', pop: 'ap_001',
+      desc: 'KM DFS curve with 95% CI.' },
+    { id: 'saa_007', method: 'Descriptive — Proportion',      est: 'est_007', pop: 'ap_001',
+      desc: 'Proportion ≥95% chimerism at Days 42, 100, 730 with 95% CI.' },
+    { id: 'saa_008', method: 'Cumulative Incidence Function', est: 'est_008', pop: 'ap_001',
+      desc: 'CIF for secondary graft failure; death, relapse, primary failure as CRs.' },
+    { id: 'saa_009', method: 'Cumulative Incidence Function', est: 'est_009', pop: 'ap_001',
+      desc: 'CIF for disease relapse with 95% CI at 365 and 730 days.' },
+    { id: 'saa_010', method: 'Cumulative Incidence Function', est: 'est_010', pop: 'ap_001',
+      desc: 'CIF for acute GvHD II–IV in engrafted patients; death/relapse/graft failure as CRs.' },
+    { id: 'saa_011', method: 'Cumulative Incidence Function', est: 'est_011', pop: 'ap_001',
+      desc: 'CIF for acute GvHD III–IV in engrafted patients.' },
+    { id: 'saa_012', method: 'Cumulative Incidence Function', est: 'est_012', pop: 'ap_001',
+      desc: 'CIF for chronic GvHD in engrafted patients.' },
+    { id: 'saa_013', method: 'Kaplan-Meier',                  est: 'est_013', pop: 'ap_001',
+      desc: 'KM GRFS curve with 95% CI.' },
+    { id: 'saa_014', method: 'Kaplan-Meier',                  est: 'est_014', pop: 'ap_001',
+      desc: 'KM cGRFS curve with 95% CI.' },
+    { id: 'saa_015', method: 'Descriptive — Summary Stats',   est: 'est_015', pop: 'ap_001',
+      desc: 'Descriptive safety tables across all AE types.' }
+];
+
+const CENSORING = [
+    { id: 'cr_001', est: 'est_001', saa: 'saa_001', cr: 'Fine-Gray',    date: 'Last Assessment',
+      desc: 'Patients without engraftment and no CR event by Day 101 censored at Day 101.' },
+    { id: 'cr_002', est: 'est_002', saa: 'saa_002', cr: 'Fine-Gray',    date: 'Last Assessment', desc: 'No platelet event → censored.' },
+    { id: 'cr_003', est: 'est_003', saa: 'saa_003', cr: 'Fine-Gray',    date: 'Last Assessment', desc: 'No platelet event → censored.' },
+    { id: 'cr_004', est: 'est_004', saa: 'saa_004', cr: 'Fine-Gray',    date: 'Last Known Alive', desc: 'Alive and relapse-free → implicitly censored.' },
+    { id: 'cr_005', est: 'est_005', saa: 'saa_005', cr: 'Standard KM',  date: 'Last Known Alive', desc: 'Lost to follow-up → censored at last contact.' },
+    { id: 'cr_006', est: 'est_006', saa: 'saa_006', cr: 'Standard KM',  date: 'Last Known Alive', desc: 'Lost to follow-up → censored.' },
+    { id: 'cr_007', est: 'est_008', saa: 'saa_008', cr: 'Fine-Gray',    date: 'Last Assessment',  desc: 'No secondary graft failure and no CR → censored.' },
+    { id: 'cr_008', est: 'est_009', saa: 'saa_009', cr: 'Fine-Gray',    date: 'Last Assessment',  desc: 'Death without relapse as CR.' },
+    { id: 'cr_009', est: 'est_010', saa: 'saa_010', cr: 'Fine-Gray',    date: 'Last Assessment',  desc: 'Events without confirmed engraftment excluded.' },
+    { id: 'cr_010', est: 'est_011', saa: 'saa_011', cr: 'Fine-Gray',    date: 'Last Assessment',  desc: 'Events without confirmed engraftment excluded.' },
+    { id: 'cr_011', est: 'est_012', saa: 'saa_012', cr: 'Fine-Gray',    date: 'Last Assessment',  desc: 'Events without confirmed engraftment excluded.' },
+    { id: 'cr_012', est: 'est_013', saa: 'saa_013', cr: 'Standard KM',  date: 'Last Known Alive', desc: 'No component event at last contact → censored.' },
+    { id: 'cr_013', est: 'est_014', saa: 'saa_014', cr: 'Standard KM',  date: 'Last Known Alive', desc: 'No component event at last contact → censored.' }
+];
+
+// ─────────────────────────────────────────────────────────────────────────────
+// BUILD NODES + EDGES
+// ─────────────────────────────────────────────────────────────────────────────
+const nodes = [];
+const edges = [];
+
+const tip = (type, sub, body) =>
+    `<b>${type}</b><br><span style="color:#7f8c8d;font-size:11px">${sub}</span><hr style="border:0;border-top:1px solid #ecf0f1;margin:6px 0"><span style="font-size:12px">${body}</span>`;
+
+const wrap = (text, n = 22) => {
+    if (!text) return '';
+    const words = text.split(' ');
+    let line = '', out = '';
+    words.forEach(w => {
+        if ((line + w).length > n && line) { out += line.trim() + '\n'; line = ''; }
+        line += w + ' ';
+    });
+    return (out + line).trim();
+};
+
+// ── USDM: BTA (level 0) ──────────────────────────────────────────────────────
+nodes.push({ id: BTA.id, label: `BTA\n${wrap(BTA.decode)}`,
+    group: 'BTA', title: tip('Business Therapeutic Area', 'USDM', BTA.decode) });
+
+// ── USDM: Interventions (level 0) ────────────────────────────────────────────
+INTERVENTIONS.forEach(i => {
+    nodes.push({ id: i.id, label: `INTERVENTION\n${wrap(i.name)}`,
+        group: 'Intervention', title: tip('Study Intervention', i.type, i.name) });
+    edges.push({ id: `e_bta_${i.id}`, from: BTA.id, to: i.id, label: 'treats with',
+        arrows: 'to', domain: 'usdm' });
+});
+
+// ── USDM: Objectives (level 1) ───────────────────────────────────────────────
+OBJECTIVES.forEach(o => {
+    nodes.push({ id: o.id, label: `${o.level.toUpperCase()}\nOBJECTIVE\n${wrap(o.name, 24)}`,
+        group: 'Objective', title: tip('Study Objective', o.level, o.text) });
+    edges.push({ id: `e_bta_${o.id}`, from: BTA.id, to: o.id, label: 'scopes',
+        arrows: 'to', domain: 'usdm' });
+});
+
+// ── USDM: Endpoints (level 2) ────────────────────────────────────────────────
+ENDPOINTS.forEach(ep => {
+    nodes.push({ id: ep.id, label: `ENDPOINT\n${wrap(ep.name)}`,
+        group: 'Endpoint', title: tip('Endpoint', ep.type, ep.desc) });
+    edges.push({ id: `e_obj_${ep.id}`, from: ep.obj, to: ep.id, label: 'measured by',
+        arrows: 'to', domain: 'usdm' });
+});
+
+// ── USDM: Activities (level 2, satellite) ────────────────────────────────────
+ACTIVITIES.forEach(a => {
+    nodes.push({ id: a.id, label: `ACTIVITY\n${a.domain}/${a.cat}\n${wrap(a.name)}`,
+        group: 'Activity', title: tip('Study Activity', `${a.domain} / ${a.cat}`, a.name) });
+});
+ACT_EP_LINKS.forEach((lnk, i) => {
+    edges.push({ id: `e_act_${i}`, from: lnk.act, to: lnk.ep, label: lnk.label,
+        arrows: 'to', domain: 'usdm', dashes: true });
+});
+
+// ── Bridge: Endpoint → Estimand (level 3) ────────────────────────────────────
+ESTIMANDS.forEach(est => {
+    nodes.push({ id: est.id, label: `ESTIMAND\n${wrap(est.measure)}`,
+        group: 'Estimand', title: tip('Estimand', `Measure: ${est.measure} · Pop: ${est.pop}`, est.desc) });
+    edges.push({ id: `e_ep_${est.id}`, from: est.ep, to: est.id, label: 'defines',
+        arrows: 'to', domain: 'bridge' });
+    edges.push({ id: `e_pop_${est.id}`, from: est.pop, to: est.id, label: 'applied to',
+        arrows: 'to', domain: 'bridge' });
+});
+
+// ── SADM: Populations (level 2, satellite) ───────────────────────────────────
+POPULATIONS.forEach(ap => {
+    nodes.push({ id: ap.id, label: `POPULATION\n${wrap(ap.name)}`,
+        group: 'Population', title: tip('Analysis Population', '', ap.desc) });
+});
+
+// ── SADM: ICEs (level 3, satellite off Estimand) ─────────────────────────────
+ICES.forEach(ice => {
+    nodes.push({ id: ice.id, label: `ICE\n${ice.strategy}\n${wrap(ice.name)}`,
+        group: 'ICE', title: tip('Intercurrent Event', `Strategy: ${ice.strategy}`, ice.desc) });
+});
+ESTIMANDS.forEach(est => {
+    est.ices.forEach(iceId => {
+        edges.push({ id: `e_ice_${est.id}_${iceId}`, from: est.id, to: iceId, label: 'handles',
+            arrows: 'to', domain: 'sadm' });
+    });
+});
+
+// ── SADM: SAAs (level 4) ─────────────────────────────────────────────────────
+SAAS.forEach(saa => {
+    nodes.push({ id: saa.id, label: `SAA\n${wrap(saa.method)}`,
+        group: 'SAA', title: tip('Statistical Analysis Approach', saa.method, saa.desc) });
+    edges.push({ id: `e_est_${saa.id}`, from: saa.est, to: saa.id, label: 'drives',
+        arrows: 'to', domain: 'sadm' });
+});
+
+// ── SADM: Censoring Rules (level 4, satellite off SAA) ───────────────────────
+CENSORING.forEach(cr => {
+    nodes.push({ id: cr.id, label: `CENSORING\n${wrap(cr.cr)}\n${wrap(cr.date, 18)}`,
+        group: 'CR', title: tip('Censoring Rule', `${cr.cr} · ${cr.date}`, cr.desc) });
+    edges.push({ id: `e_cr_saa_${cr.id}`, from: cr.saa, to: cr.id, label: 'governed by',
+        arrows: 'to', domain: 'sadm' });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// GROUP → domain tag on nodes (for filtering)
+// ─────────────────────────────────────────────────────────────────────────────
+const USDM_GROUPS   = new Set(['BTA','Intervention','Objective','Endpoint','Activity']);
+const SADM_GROUPS   = new Set(['Estimand','ICE','Population','SAA','CR']);
+
+nodes.forEach(n => {
+    if (USDM_GROUPS.has(n.group)) n.domain = 'usdm';
+    else if (SADM_GROUPS.has(n.group)) n.domain = 'sadm';
+    else n.domain = 'bridge';
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// VIS.JS CONFIG
+// ─────────────────────────────────────────────────────────────────────────────
+const GROUP_COLORS = {
+    BTA:          { background: '#1a6694', border: '#145278' },
+    Intervention: { background: '#1a6694', border: '#145278' },
+    Objective:    { background: '#2c3e50', border: '#1a252f' },
+    Endpoint:     { background: '#c0392b', border: '#922b21' },
+    Activity:     { background: '#d35400', border: '#a04000' },
+    Estimand:     { background: '#2980b9', border: '#1f618d' },
+    ICE:          { background: '#e67e22', border: '#ca6f1e' },
+    Population:   { background: '#8e44ad', border: '#6c3483' },
+    SAA:          { background: '#16a085', border: '#117a65' },
+    CR:           { background: '#7f8c8d', border: '#616a6b' }
+};
+
+const groups = {};
+Object.entries(GROUP_COLORS).forEach(([g, c]) => {
+    groups[g] = { color: c, font: { color: '#fff', size: 11, face: '-apple-system, sans-serif' } };
+});
+
+const options = {
+    physics: {
+        enabled: true,
+        solver: 'forceAtlas2Based',
+        forceAtlas2Based: {
+            gravitationalConstant: -80,
+            centralGravity: 0.01,
+            springLength: 160,
+            springConstant: 0.06,
+            damping: 0.95,
+            avoidOverlap: 0.6
+        },
+        stabilization: {
+            enabled: true,
+            iterations: 600,
+            updateInterval: 10,
+            fit: true
+        },
+        minVelocity: 2
+    },
+    nodes: {
+        shape: 'box',
+        margin: { top: 10, bottom: 10, left: 14, right: 14 },
+        borderWidth: 1.5,
+        shadow: { enabled: true, color: 'rgba(0,0,0,0.1)', size: 6, x: 2, y: 2 }
+    },
+    edges: {
+        font: { size: 9, align: 'middle', color: '#95a5a6', background: '#f4f7f9' },
+        color: { color: '#bdc3c7', highlight: '#2c3e50', hover: '#7f8c8d' },
+        smooth: { type: 'dynamic' },
+        width: 1.2,
+        selectionWidth: 2,
+        arrows: { to: { scaleFactor: 0.6 } }
+    },
+    groups,
+    interaction: {
+        hover: true,
+        dragNodes: true,
+        dragView: true,
+        zoomView: true,
+        tooltipDelay: 100
+    }
+};
+
+const network = new vis.Network(
+    document.getElementById('kg'),
+    { nodes: new vis.DataSet(nodes), edges: new vis.DataSet(edges) },
+    options
+);
+
+network.once('stabilized', () => {
+    network.fit({ animation: { duration: 600, easingFunction: 'easeInOutQuad' } });
+    network.setOptions({ physics: { enabled: false } });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// FILTER CONTROLS
+// ─────────────────────────────────────────────────────────────────────────────
+let allNodeIds  = nodes.map(n => n.id);
+let allEdgeIds  = edges.map(e => e.id);
+const nodeDS    = network.body.data.nodes;
+const edgeDS    = network.body.data.edges;
+
+function setActiveBtn(id) {
+    ['btn-all','btn-usdm','btn-sadm','btn-bridge'].forEach(b => {
+        document.getElementById(b).classList.toggle('active', b === id);
+    });
+}
+
+function filterGroup(mode) {
+    setActiveBtn('btn-' + mode);
+    if (mode === 'all') {
+        nodeDS.update(nodes.map(n => ({ id: n.id, hidden: false })));
+        edgeDS.update(edges.map(e => ({ id: e.id, hidden: false })));
+        return;
+    }
+    const domainSets = {
+        usdm:   new Set(['usdm']),
+        sadm:   new Set(['sadm']),
+        bridge: new Set(['usdm','sadm','bridge'])
+    };
+    const show = domainSets[mode];
+    nodeDS.update(nodes.map(n => ({ id: n.id, hidden: !show.has(n.domain) })));
+    edgeDS.update(edges.map(e => {
+        const fromN = nodes.find(n => n.id === e.from);
+        const toN   = nodes.find(n => n.id === e.to);
+        const visible = fromN && toN && show.has(fromN.domain) && show.has(toN.domain);
+        return { id: e.id, hidden: !visible };
+    }));
+}
+
+function resetView() { network.fit({ animation: { duration: 500, easingFunction: 'easeInOutQuad' } }); }
+
+network.on('click', params => {
+    if (params.nodes.length > 0) {
+        const nId = params.nodes[0];
+        const n   = nodes.find(x => x.id === nId);
+        document.getElementById('status').textContent =
+            `Selected: ${nId} · Group: ${n ? n.group : '?'} · Domain: ${n ? n.domain : '?'}`;
+    } else {
+        document.getElementById('status').textContent = 'Scroll to zoom · Drag canvas to pan';
+    }
+});
+</script>
+</body>
+</html>
